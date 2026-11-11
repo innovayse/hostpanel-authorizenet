@@ -317,9 +317,10 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
             return JsonSerializer.Deserialize<T>(json, JsonOptions)
                 ?? throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer, ex);
+            // The parse error is not kept as the inner exception: its message quotes the start of the body, which can hold anything.
+            throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
         }
     }
 
