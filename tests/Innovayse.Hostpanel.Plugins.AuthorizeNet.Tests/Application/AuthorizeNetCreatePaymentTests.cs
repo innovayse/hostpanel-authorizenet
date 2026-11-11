@@ -1,0 +1,186 @@
+using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
+
+namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Application;
+
+/// <summary>Starting a payment: what is sent to Authorize.Net, what the payer is sent to, and what is refused.</summary>
+public sealed class AuthorizeNetCreatePaymentTests
+{
+    /// <summary>A payment instruction the host would send.</summary>
+    private static readonly PaymentInstruction Instruction = new(AuthorizeNetSamples.Reference, 1050, "https://shop.example.test/back", "Invoice 12", "en");
+
+    /// <summary>The payer is sent to the sandbox payment page with the encoded token, and the order number is the gateway order id.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ReturnsTheSandboxPaymentPage()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+
+        var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetSamples.Reference, session.GatewayOrderId);
+        Assert.Equal("https://test.authorize.net/payment/payment?token=" + Uri.EscapeDataString(AuthorizeNetSamples.Token), session.RedirectUrl);
+        Assert.Equal("apitest.authorize.net", Assert.Single(harness.Handler.Requests).Host);
+    }
+
+    /// <summary>In production mode the call goes to the production API with the production credentials only, and the payer to the production page.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_InProductionModeUsesTheProductionEnvironmentOnly()
+    {
+        var harness = new GatewayHarness(new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Mode] = "production" });
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+
+        var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        var request = Assert.Single(harness.Handler.Requests);
+        Assert.Equal("api.authorize.net", request.Host);
+        Assert.StartsWith("https://accept.authorize.net/payment/payment?token=", session.RedirectUrl, StringComparison.Ordinal);
+        Assert.Contains(GatewayHarness.ProductionLoginId, request.Body, StringComparison.Ordinal);
+        Assert.Contains(GatewayHarness.ProductionKey, request.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.SandboxLoginId, request.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.SandboxKey, request.Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>The request starts with the credentials and carries the capture, the exact amount, the currency, the invoice number and the return address.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_SendsTheOrderInSchemaOrder()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+
+        await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        using var content = Assert.Single(harness.Handler.Requests).Content();
+        var root = content.RootElement;
+        Assert.Equal(
+            new[] { "merchantAuthentication", "transactionRequest", "hostedPaymentSettings" },
+            root.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(GatewayHarness.SandboxLoginId, root.GetProperty("merchantAuthentication").GetProperty("name").GetString());
+        Assert.Equal(GatewayHarness.SandboxKey, root.GetProperty("merchantAuthentication").GetProperty("transactionKey").GetString());
+
+        var transaction = root.GetProperty("transactionRequest");
+        Assert.Equal(
+            new[] { "transactionType", "amount", "currencyCode", "order" },
+            transaction.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal("authCaptureTransaction", transaction.GetProperty("transactionType").GetString());
+        Assert.Equal("10.50", transaction.GetProperty("amount").GetString());
+        Assert.Equal("USD", transaction.GetProperty("currencyCode").GetString());
+        Assert.Equal(AuthorizeNetSamples.Reference, transaction.GetProperty("order").GetProperty("invoiceNumber").GetString());
+        Assert.Equal("Invoice 12", transaction.GetProperty("order").GetProperty("description").GetString());
+
+        var setting = root.GetProperty("hostedPaymentSettings").GetProperty("setting")[0];
+        Assert.Equal("hostedPaymentReturnOptions", setting.GetProperty("settingName").GetString());
+        using var options = JsonDocument.Parse(setting.GetProperty("settingValue").GetString() ?? string.Empty);
+        Assert.Equal("https://shop.example.test/back", options.RootElement.GetProperty("url").GetString());
+        Assert.Equal("https://shop.example.test/back", options.RootElement.GetProperty("cancelUrl").GetString());
+    }
+
+    /// <summary>The configured currency is the one sent, and a description that is too long is cut to what Authorize.Net accepts.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_SendsTheConfiguredCurrencyAndACutDescription()
+    {
+        var harness = new GatewayHarness(new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Currency] = "EUR" });
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { Description = new string('d', 300) }, CancellationToken.None);
+
+        using var content = Assert.Single(harness.Handler.Requests).Content();
+        var transaction = content.RootElement.GetProperty("transactionRequest");
+        Assert.Equal("EUR", transaction.GetProperty("currencyCode").GetString());
+        Assert.Equal(255, transaction.GetProperty("order").GetProperty("description").GetString()?.Length);
+    }
+
+    /// <summary>An answer that starts with the byte order mark is read like any other.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ReadsAnAnswerWithAByteOrderMark()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage(), byteOrderMark: true);
+
+        var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetSamples.Reference, session.GatewayOrderId);
+    }
+
+    /// <summary>An order number Authorize.Net would not keep as an invoice number is refused before any call.</summary>
+    /// <param name="orderNumber">The order number.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("123456789012345678901")]
+    [InlineData("INV 12")]
+    [InlineData("")]
+    public async Task CreatePaymentAsync_RefusesAnOrderNumberThatIsNotAnInvoiceNumber(string orderNumber)
+    {
+        var harness = new GatewayHarness();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { OrderNumber = orderNumber }, CancellationToken.None));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>A return address that is not https is refused before any call.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RefusesAReturnUrlThatIsNotHttps()
+    {
+        var harness = new GatewayHarness();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { ReturnUrl = "http://shop.example.test/back" }, CancellationToken.None));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>An amount that is not above zero is refused before any call.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RefusesAnAmountThatIsNotPositive()
+    {
+        var harness = new GatewayHarness();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { AmountMinor = 0 }, CancellationToken.None));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>A refusal by Authorize.Net is raised with its code only, and reveals no credential, no token and none of its free text.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RaisesARefusalWithoutLeaking()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.Error("E00007"));
+
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+
+        Assert.Equal("E00007", ex.Code);
+        var everything = ex + string.Join('\n', harness.Logger.Entries.Select(e => e.Message));
+        Assert.DoesNotContain(GatewayHarness.SandboxLoginId, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.SandboxKey, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(AuthorizeNetSamples.Detail, everything, StringComparison.Ordinal);
+    }
+
+    /// <summary>An answer without a token is a failure, never an empty payment page.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RefusesAnAnswerWithoutAToken()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage(token: null));
+
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+
+        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+    }
+}

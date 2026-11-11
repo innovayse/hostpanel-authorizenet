@@ -1,0 +1,336 @@
+using Hostpanel.Sdk.Base;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Payment;
+using Hostpanel.Sdk.Plugins.Store;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.Interfaces;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Configuration;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
+
+/// <summary>
+/// Authorize.Net payment gateway plugin. A payment is one transaction the payer makes on Authorize.Net's Accept Hosted
+/// payment page; the plugin reads its state when the host asks for the status and refunds it on request. It has no webhook:
+/// the SDK gives a callback no way to settle a payment, so settlement is the host's polling of
+/// <see cref="GetStatusAsync"/>, which always reads Authorize.Net's own state. Configured from the admin Integrations page
+/// through the <c>integration:authorizenet:*</c> settings.
+/// </summary>
+public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin
+{
+    /// <summary>The plugin id as declared in plugin.json.</summary>
+    public const string PluginId = "authorizenet";
+
+    /// <summary>The currency used until an administrator picks another.</summary>
+    private const string DefaultCurrency = "USD";
+
+    /// <summary>The <c>mode</c> setting value that selects the sandbox.</summary>
+    private const string SandboxModeName = "sandbox";
+
+    /// <summary>The <c>mode</c> setting value that selects the production environment.</summary>
+    private const string ProductionModeName = "production";
+
+    /// <summary>Structured logger, also passed through to the API client.</summary>
+    private readonly ILogger<AuthorizeNetPaymentGateway> _logger;
+
+    /// <summary>HTTP client used for every call to Authorize.Net.</summary>
+    private readonly HttpClient _http;
+
+    /// <summary>The clock the client computes the settled batch range from.</summary>
+    private readonly TimeProvider _time;
+
+    /// <summary>The captured transaction of each payment, kept in the plugin store.</summary>
+    private readonly AuthorizeNetTransactionLedger _ledger;
+
+    /// <summary>Initializes the gateway; called by the plugin activator through its public constructor.</summary>
+    /// <param name="configuration">Composed configuration carrying the integration settings.</param>
+    /// <param name="logger">Structured logger.</param>
+    /// <param name="httpClientFactory">Factory for the outbound HTTP client.</param>
+    /// <param name="store">The plugin-wide store the host provides.</param>
+    public AuthorizeNetPaymentGateway(
+        IConfiguration configuration,
+        ILogger<AuthorizeNetPaymentGateway> logger,
+        IHttpClientFactory httpClientFactory,
+        IPluginStore store)
+        : this(configuration, logger, httpClientFactory.CreateClient(PluginId), store, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Test seam: initializes the gateway with an explicit HTTP client and clock. Internal on purpose, so the activator only
+    /// ever sees the factory constructor (a bare <see cref="HttpClient"/> is not registered for injection).
+    /// </summary>
+    /// <param name="configuration">Composed configuration carrying the integration settings.</param>
+    /// <param name="logger">Structured logger.</param>
+    /// <param name="httpClient">HTTP client used for Authorize.Net calls.</param>
+    /// <param name="store">The plugin-wide store.</param>
+    /// <param name="time">The clock the settled batch range is computed from.</param>
+    internal AuthorizeNetPaymentGateway(
+        IConfiguration configuration,
+        ILogger<AuthorizeNetPaymentGateway> logger,
+        HttpClient httpClient,
+        IPluginStore store,
+        TimeProvider time)
+        : base(PluginId, configuration, logger)
+    {
+        _logger = logger;
+        _http = httpClient;
+        _time = time;
+        _ledger = new AuthorizeNetTransactionLedger(store);
+    }
+
+    /// <inheritdoc/>
+    public string CurrencyCode => ConfiguredCurrency().Numeric;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The order number becomes the invoice number of the transaction and is the gateway order id, so it must be one to
+    /// twenty letters, digits, dots, hyphens or underscores. Authorize.Net documents an HTML POST of the form token to the
+    /// payment page, while the SDK's <see cref="PaymentSession"/> carries an address only. The payer is therefore sent to
+    /// the payment page's address with the token in the query; whether the payment page accepts a token that way has not
+    /// been checked against Authorize.Net (see the README).
+    /// </remarks>
+    /// <exception cref="ArgumentException">The order number or the return address is not usable.</exception>
+    /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
+    public async Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+
+        if (!AuthorizeNetReferences.IsValidReference(instruction.OrderNumber))
+        {
+            throw new ArgumentException(
+                "The order number must be one to twenty letters, digits, dots, hyphens or underscores.", nameof(instruction));
+        }
+
+        // https only: the payer is sent back to this address, so it must not travel in clear.
+        if (!Uri.TryCreate(instruction.ReturnUrl, UriKind.Absolute, out var returnUri) || returnUri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new ArgumentException("The return URL must be an absolute https address.", nameof(instruction));
+        }
+
+        var mode = ConfiguredMode();
+        var token = await CreateClient(mode).CreateHostedPageTokenAsync(instruction, ConfiguredCurrency(), ct);
+        return new PaymentSession(instruction.OrderNumber, AuthorizeNetHostedPages.UrlFor(mode, token));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Authorize.Net makes a transaction only when the payer submits the payment form, so a payment nobody has paid yet has
+    /// no transaction to find. That is reported as pending, never as declined.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is not a payment reference.</exception>
+    /// <exception cref="InvalidOperationException">A setting is missing, or the transactions found cannot be told apart safely.</exception>
+    /// <exception cref="Infrastructure.Exceptions.AuthorizeNetApiException">Authorize.Net refused a call, or could not be reached.</exception>
+    public async Task<GatewayPaymentStatus> GetStatusAsync(string gatewayOrderId, CancellationToken ct)
+    {
+        var reference = RequireReference(gatewayOrderId);
+        var currency = ConfiguredCurrency();
+        var client = CreateClient();
+
+        var known = await _ledger.FindAsync(reference, ct);
+        var transactionId = known;
+        if (transactionId is null)
+        {
+            var match = AuthorizeNetMatches.Choose(await client.FindTransactionsAsync(reference, ct), reference);
+            if (match.Kind != AuthorizeNetStatusKind.Paid || match.TransactionId is not { } captured)
+            {
+                var state = match.Kind == AuthorizeNetStatusKind.Declined ? GatewayPaymentState.Declined : GatewayPaymentState.Pending;
+                return new GatewayPaymentStatus(state, null, match.RawStatus);
+            }
+
+            transactionId = captured;
+        }
+
+        var transaction = await client.GetTransactionAsync(transactionId, ct);
+        var status = AuthorizeNetStatusMapper.Map(transaction, transactionId, reference, currency, _logger);
+        if (status.State == GatewayPaymentState.Paid && known is null)
+        {
+            await _ledger.RememberAsync(reference, transactionId, ct);
+        }
+
+        return status;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// This overload carries no refund id, so every call gets a fresh one: two refunds of the same amount are both
+    /// legitimate. The host calls <see cref="RefundAsync(RefundInstruction, CancellationToken)"/> instead.
+    /// </remarks>
+    public Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
+    {
+        return RefundAsync(new RefundInstruction(gatewayOrderId, amountMinor, Guid.NewGuid().ToString("N"), 0), ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Authorize.Net has no idempotency key. The host's <see cref="RefundInstruction.RefundId"/> is digested into the invoice
+    /// number the refund is stamped with, and every call first looks that invoice number up among the unsettled transactions
+    /// and the batches of the last thirty days; a refund found there is the answer of a retry and nothing is sent. A lookup
+    /// that fails sends nothing. A payment is refunded only once it has settled, and only when it was paid by card.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The refund id or the gateway order id is not usable.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The amount is not above zero, or the already refunded amount is negative.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A setting is missing, the payment is not paid, has not settled, was not paid by card, cannot be told apart from another
+    /// transaction, or would be refunded for more than it holds.
+    /// </exception>
+    /// <exception cref="Infrastructure.Exceptions.AuthorizeNetApiException">Authorize.Net refused a call or the refund, or could not be reached.</exception>
+    public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+
+        // A blank id would protect nothing and match every refund that carries no id, so it is refused before any call.
+        ArgumentException.ThrowIfNullOrWhiteSpace(instruction.RefundId);
+        ArgumentOutOfRangeException.ThrowIfNegative(instruction.AlreadyRefundedMinor);
+        if (instruction.AmountMinor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(instruction), instruction.AmountMinor, "A refund amount must be positive.");
+        }
+
+        var reference = RequireReference(instruction.GatewayOrderId);
+        var currency = ConfiguredCurrency();
+        var client = CreateClient();
+        var refundReference = AuthorizeNetReferences.ForRefund(instruction.RefundId);
+
+        var earlier = await FindEarlierRefundAsync(client, refundReference, ct);
+        if (earlier is not null)
+        {
+            return earlier;
+        }
+
+        var transactionId = await FindCapturedTransactionAsync(client, reference, ct);
+        var payment = await client.GetTransactionAsync(transactionId, ct);
+        if (!payment.IsFor(transactionId, reference))
+        {
+            throw new InvalidOperationException("Authorize.Net: the answer is not for the payment that was asked for, so it cannot be refunded.");
+        }
+
+        if (!AuthorizeNetStatuses.IsSettled(payment.Status))
+        {
+            throw new InvalidOperationException("Authorize.Net: the payment has not settled yet, so it cannot be refunded until it does.");
+        }
+
+        var paidMinor = AuthorizeNetCurrencies.ToMinor(payment.Amount, currency)
+            ?? throw new InvalidOperationException("Authorize.Net: the amount of the payment cannot be read, so it cannot be refunded.");
+
+        // Subtracting keeps the check free of overflow: both amounts are known to be at least zero.
+        if (paidMinor - instruction.AlreadyRefundedMinor < instruction.AmountMinor)
+        {
+            throw new InvalidOperationException("Authorize.Net: the refund would be more than the payment still holds.");
+        }
+
+        var cardLastFour = payment.CardLastFour
+            ?? throw new InvalidOperationException("Authorize.Net: the payment was not paid by card, so this plugin cannot refund it.");
+        return await client.RefundAsync(transactionId, cardLastFour, currency, instruction.AmountMinor, refundReference, ct);
+    }
+
+    /// <summary>Looks for a refund already made under the reference of the host's refund id, which is the answer of a retry.</summary>
+    /// <param name="client">The client to ask with.</param>
+    /// <param name="refundReference">The invoice number the refund is stamped with.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The transaction id of the earlier refund, or <see langword="null"/> when none was made.</returns>
+    private static async Task<string?> FindEarlierRefundAsync(IAuthorizeNetApi client, string refundReference, CancellationToken ct)
+    {
+        var found = await client.FindTransactionsAsync(refundReference, ct);
+        return found.FirstOrDefault(t =>
+            string.Equals(t.InvoiceNumber, refundReference, StringComparison.Ordinal)
+            && AuthorizeNetStatuses.Classify(t.Status) == AuthorizeNetStatusKind.Refund
+            && AuthorizeNetReferences.IsValidTransactionId(t.TransactionId))?.TransactionId;
+    }
+
+    /// <summary>Finds the captured transaction of a payment, from the plugin store, else from the transaction lists.</summary>
+    /// <param name="client">The client to ask with.</param>
+    /// <param name="reference">The payment reference.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The transaction id.</returns>
+    /// <exception cref="InvalidOperationException">The payment has no captured transaction, or has several.</exception>
+    private async Task<string> FindCapturedTransactionAsync(IAuthorizeNetApi client, string reference, CancellationToken ct)
+    {
+        var known = await _ledger.FindAsync(reference, ct);
+        if (known is not null)
+        {
+            return known;
+        }
+
+        var match = AuthorizeNetMatches.Choose(await client.FindTransactionsAsync(reference, ct), reference);
+        return match.Kind == AuthorizeNetStatusKind.Paid && match.TransactionId is { } captured
+            ? captured
+            : throw new InvalidOperationException("Authorize.Net: the payment is not paid, so it cannot be refunded.");
+    }
+
+    /// <summary>Checks that a gateway order id is a payment reference this plugin could have issued.</summary>
+    /// <param name="gatewayOrderId">The gateway order id the host passes back.</param>
+    /// <returns>The reference.</returns>
+    /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is not a payment reference.</exception>
+    private static string RequireReference(string gatewayOrderId)
+    {
+        return AuthorizeNetReferences.IsValidReference(gatewayOrderId)
+            ? gatewayOrderId
+            : throw new ArgumentException("The gateway order id is not a payment reference of this plugin.", nameof(gatewayOrderId));
+    }
+
+    /// <summary>Gets the low-level client for the plugin's current mode.</summary>
+    /// <returns>A configured <see cref="IAuthorizeNetApi"/>.</returns>
+    /// <exception cref="InvalidOperationException">The mode setting is not understood, or the credentials of the mode are missing.</exception>
+    private IAuthorizeNetApi CreateClient()
+    {
+        return CreateClient(ConfiguredMode());
+    }
+
+    /// <summary>
+    /// Gets the low-level client for one mode. It holds no state beyond the credentials, so it is built per call and a changed
+    /// setting takes effect at once. This is the only place a client is built, and it reads the credentials of the mode and
+    /// of no other, so a sandbox call can never carry production credentials.
+    /// </summary>
+    /// <param name="mode">The mode whose credentials authorise the calls.</param>
+    /// <returns>A configured <see cref="IAuthorizeNetApi"/>.</returns>
+    /// <exception cref="InvalidOperationException">The credentials of the mode are missing.</exception>
+    private IAuthorizeNetApi CreateClient(AuthorizeNetMode mode)
+    {
+        var (loginSetting, keySetting) = mode == AuthorizeNetMode.Sandbox
+            ? (AuthorizeNetConfigKeys.SandboxLoginId, AuthorizeNetConfigKeys.SandboxTransactionKey)
+            : (AuthorizeNetConfigKeys.ProductionLoginId, AuthorizeNetConfigKeys.ProductionTransactionKey);
+        var credentials = new AuthorizeNetCredentials(RequiredSetting(loginSetting), RequiredSetting(keySetting));
+        return new AuthorizeNetApiClient(_http, mode, credentials, _time, _logger);
+    }
+
+    /// <summary>Reads a setting that must be filled in, without the spaces a pasted value often carries.</summary>
+    /// <param name="key">The setting key.</param>
+    /// <returns>The trimmed value.</returns>
+    /// <exception cref="InvalidOperationException">The setting is empty; the message names the setting, never a value.</exception>
+    private string RequiredSetting(string key)
+    {
+        var value = GetConfig(key)?.Trim();
+        return string.IsNullOrEmpty(value)
+            ? throw new InvalidOperationException($"Authorize.Net: '{key}' setting is required.")
+            : value;
+    }
+
+    /// <summary>Reads the <c>mode</c> setting. An empty or unknown one is refused, so a half-configured plugin never guesses an environment.</summary>
+    /// <returns>The mode.</returns>
+    /// <exception cref="InvalidOperationException">The setting holds something other than <c>sandbox</c> or <c>production</c>.</exception>
+    private AuthorizeNetMode ConfiguredMode()
+    {
+        return GetConfig(AuthorizeNetConfigKeys.Mode)?.Trim().ToLowerInvariant() switch
+        {
+            SandboxModeName => AuthorizeNetMode.Sandbox,
+            ProductionModeName => AuthorizeNetMode.Production,
+            _ => throw new InvalidOperationException(
+                $"Authorize.Net: the '{AuthorizeNetConfigKeys.Mode}' setting must be '{SandboxModeName}' or '{ProductionModeName}'."),
+        };
+    }
+
+    /// <summary>Reads the <c>currency</c> setting, defaulting to US dollars.</summary>
+    /// <returns>The currency.</returns>
+    /// <exception cref="InvalidOperationException">The setting names a currency Authorize.Net does not charge in.</exception>
+    private AuthorizeNetCurrency ConfiguredCurrency()
+    {
+        var raw = GetConfig(AuthorizeNetConfigKeys.Currency);
+        var alpha = string.IsNullOrWhiteSpace(raw) ? DefaultCurrency : raw.Trim();
+        return AuthorizeNetCurrencies.FromAlpha(alpha)
+            ?? throw new InvalidOperationException($"Authorize.Net: '{alpha}' is not a currency Authorize.Net charges in.");
+    }
+}

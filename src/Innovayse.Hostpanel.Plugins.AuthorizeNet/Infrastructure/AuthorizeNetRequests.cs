@@ -1,0 +1,219 @@
+using System.Text.Json.Nodes;
+using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
+
+namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
+
+/// <summary>
+/// Builds the JSON bodies this plugin sends to Authorize.Net. Authorize.Net reads a JSON body as the XML of its schema, so
+/// the members of every object are written in the order the schema lists them; <see cref="JsonObject"/> keeps the order they
+/// are added in.
+/// </summary>
+internal static class AuthorizeNetRequests
+{
+    /// <summary>The name of the request that asks for the form token of the payment page; it is the root member of the body.</summary>
+    public const string HostedPageRequest = "getHostedPaymentPageRequest";
+
+    /// <summary>The name of the request that reads one transaction; it is the root member of the body.</summary>
+    public const string TransactionDetailsRequest = "getTransactionDetailsRequest";
+
+    /// <summary>The name of the request that lists the unsettled transactions; it is the root member of the body.</summary>
+    public const string UnsettledListRequest = "getUnsettledTransactionListRequest";
+
+    /// <summary>The name of the request that lists the settled batches; it is the root member of the body.</summary>
+    public const string SettledBatchListRequest = "getSettledBatchListRequest";
+
+    /// <summary>The name of the request that lists the transactions of a settled batch; it is the root member of the body.</summary>
+    public const string BatchTransactionsRequest = "getTransactionListRequest";
+
+    /// <summary>The name of the request that creates a transaction, here a refund; it is the root member of the body.</summary>
+    public const string CreateTransactionRequest = "createTransactionRequest";
+
+    /// <summary>The sort key of a transaction list: the moment the transaction was submitted.</summary>
+    private const string SortByTime = "submitTimeUTC";
+
+    /// <summary>The longest order description Authorize.Net accepts, in characters.</summary>
+    private const int MaxDescriptionLength = 255;
+
+    /// <summary>The transaction type that authorizes and captures in one step.</summary>
+    private const string AuthCaptureType = "authCaptureTransaction";
+
+    /// <summary>The transaction type that returns money from a settled transaction.</summary>
+    private const string RefundType = "refundTransaction";
+
+    /// <summary>The expiration date Authorize.Net takes for a refund: the card number is masked, so the date is too.</summary>
+    private const string MaskedExpirationDate = "XXXX";
+
+    /// <summary>The label of the button that sends the payer back to the host from the receipt page.</summary>
+    private const string ReturnButtonText = "Continue";
+
+    /// <summary>The label of the button that sends the payer back to the host from the payment form.</summary>
+    private const string CancelButtonText = "Cancel";
+
+    /// <summary>The page size of the transaction lists, the most Authorize.Net returns.</summary>
+    public const int PageSize = 1000;
+
+    /// <summary>
+    /// Builds the form token request for one payment: one authorize-and-capture transaction under the host's order number as
+    /// invoice number, with the payer returned to the host's address from the receipt and from the cancel button.
+    /// </summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <param name="currency">The currency of the amount.</param>
+    /// <returns>The JSON body.</returns>
+    public static string HostedPage(AuthorizeNetCredentials credentials, PaymentInstruction instruction, AuthorizeNetCurrency currency)
+    {
+        var order = new JsonObject { ["invoiceNumber"] = instruction.OrderNumber };
+        if (!string.IsNullOrWhiteSpace(instruction.Description))
+        {
+            var description = instruction.Description.Trim();
+            order["description"] = description.Length > MaxDescriptionLength ? description[..MaxDescriptionLength] : description;
+        }
+
+        var transaction = new JsonObject
+        {
+            ["transactionType"] = AuthCaptureType,
+            ["amount"] = AuthorizeNetCurrencies.ToValueText(instruction.AmountMinor, currency),
+            ["currencyCode"] = currency.Alpha,
+            ["order"] = order,
+        };
+        var returnOptions = new JsonObject
+        {
+            ["showReceipt"] = true,
+            ["url"] = instruction.ReturnUrl,
+            ["urlText"] = ReturnButtonText,
+            ["cancelUrl"] = instruction.ReturnUrl,
+            ["cancelUrlText"] = CancelButtonText,
+        };
+        return Request(
+            HostedPageRequest,
+            credentials,
+            ("transactionRequest", transaction),
+            ("hostedPaymentSettings", new JsonObject { ["setting"] = new JsonArray(Setting("hostedPaymentReturnOptions", returnOptions)) }));
+    }
+
+    /// <summary>Builds the request that reads one transaction.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="transactionId">The transaction id.</param>
+    /// <returns>The JSON body.</returns>
+    public static string TransactionDetails(AuthorizeNetCredentials credentials, string transactionId)
+    {
+        return Request(TransactionDetailsRequest, credentials, ("transId", JsonValue.Create(transactionId)));
+    }
+
+    /// <summary>Builds the request for one page of the unsettled transactions.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="page">The page number, from 1.</param>
+    /// <returns>The JSON body.</returns>
+    public static string UnsettledTransactions(AuthorizeNetCredentials credentials, int page)
+    {
+        return Request(UnsettledListRequest, credentials, ("sorting", Sorting()), ("paging", Paging(page)));
+    }
+
+    /// <summary>Builds the request for the batches settled in a range of dates.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="first">The first settlement date, as UTC text.</param>
+    /// <param name="last">The last settlement date, as UTC text.</param>
+    /// <returns>The JSON body.</returns>
+    public static string SettledBatches(AuthorizeNetCredentials credentials, string first, string last)
+    {
+        return Request(
+            SettledBatchListRequest,
+            credentials,
+            ("includeStatistics", JsonValue.Create(false)),
+            ("firstSettlementDate", JsonValue.Create(first)),
+            ("lastSettlementDate", JsonValue.Create(last)));
+    }
+
+    /// <summary>Builds the request for one page of the transactions of a settled batch.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="batchId">The batch id.</param>
+    /// <param name="page">The page number, from 1.</param>
+    /// <returns>The JSON body.</returns>
+    public static string BatchTransactions(AuthorizeNetCredentials credentials, string batchId, int page)
+    {
+        return Request(
+            BatchTransactionsRequest,
+            credentials,
+            ("batchId", JsonValue.Create(batchId)),
+            ("sorting", Sorting()),
+            ("paging", Paging(page)));
+    }
+
+    /// <summary>
+    /// Builds the refund request: the settled transaction, the last four digits of its card with a masked expiration date,
+    /// and the refund's own invoice number, under which a retry finds it.
+    /// </summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="transactionId">The transaction id of the settled payment.</param>
+    /// <param name="cardLastFour">The last four digits of the card.</param>
+    /// <param name="currency">The currency of the payment.</param>
+    /// <param name="amountMinor">The amount to refund, in minor units.</param>
+    /// <param name="refundReference">The invoice number of the refund.</param>
+    /// <returns>The JSON body.</returns>
+    public static string Refund(
+        AuthorizeNetCredentials credentials,
+        string transactionId,
+        string cardLastFour,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string refundReference)
+    {
+        var transaction = new JsonObject
+        {
+            ["transactionType"] = RefundType,
+            ["amount"] = AuthorizeNetCurrencies.ToValueText(amountMinor, currency),
+            ["currencyCode"] = currency.Alpha,
+            ["payment"] = new JsonObject
+            {
+                ["creditCard"] = new JsonObject { ["cardNumber"] = cardLastFour, ["expirationDate"] = MaskedExpirationDate },
+            },
+            ["refTransId"] = transactionId,
+            ["order"] = new JsonObject { ["invoiceNumber"] = refundReference },
+        };
+        return Request(CreateTransactionRequest, credentials, ("transactionRequest", transaction));
+    }
+
+    /// <summary>Wraps the members of a request under its name, after the authentication block every request starts with.</summary>
+    /// <param name="name">The name of the request.</param>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="members">The remaining members, in schema order.</param>
+    /// <returns>The JSON body.</returns>
+    private static string Request(string name, AuthorizeNetCredentials credentials, params (string Name, JsonNode? Value)[] members)
+    {
+        var body = new JsonObject
+        {
+            ["merchantAuthentication"] = new JsonObject { ["name"] = credentials.LoginId, ["transactionKey"] = credentials.TransactionKey },
+        };
+        foreach (var (memberName, value) in members)
+        {
+            body[memberName] = value;
+        }
+
+        return new JsonObject { [name] = body }.ToJsonString();
+    }
+
+    /// <summary>Builds one entry of the <c>hostedPaymentSettings</c> list; Authorize.Net takes the value as JSON written inside a string.</summary>
+    /// <param name="name">The setting name.</param>
+    /// <param name="value">The setting value.</param>
+    /// <returns>The entry.</returns>
+    private static JsonObject Setting(string name, JsonObject value)
+    {
+        return new JsonObject { ["settingName"] = name, ["settingValue"] = value.ToJsonString() };
+    }
+
+    /// <summary>Builds the sorting block of a transaction list: newest first.</summary>
+    /// <returns>The block.</returns>
+    private static JsonObject Sorting()
+    {
+        return new JsonObject { ["orderBy"] = SortByTime, ["orderDescending"] = true };
+    }
+
+    /// <summary>Builds the paging block of a transaction list.</summary>
+    /// <param name="page">The page number, from 1.</param>
+    /// <returns>The block.</returns>
+    private static JsonObject Paging(int page)
+    {
+        return new JsonObject { ["limit"] = PageSize, ["offset"] = page };
+    }
+}
