@@ -1,6 +1,5 @@
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Payment;
-using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
