@@ -176,8 +176,6 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         if (!string.Equals(outcome.ResponseCode, ApprovedResponseCode, StringComparison.Ordinal))
         {
             throw Refused(RefundOperation, outcome.Errors?.FirstOrDefault()?.ErrorCode);
-            throw new AuthorizeNetApiException(
-                RefundOperation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, errorCode);
         }
 
         // An approved refund without a usable id is raised: the retry finds it again by its invoice number.
@@ -415,7 +413,6 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         if (!messages.IsOk)
         {
             throw Refused(operation, messages.FirstCode);
-            throw new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, code);
         }
     }
 }
