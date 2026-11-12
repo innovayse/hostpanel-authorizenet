@@ -87,6 +87,10 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
             bytes = [.. Encoding.UTF8.GetPreamble(), .. bytes];
         }
 
-        return new HttpResponseMessage(reply.Status) { Content = new ByteArrayContent(bytes) };
+        return new HttpResponseMessage(reply.Status)
+        {
+            Content = new ByteArrayContent(bytes),
+            RequestMessage = request,
+        };
     }
 }

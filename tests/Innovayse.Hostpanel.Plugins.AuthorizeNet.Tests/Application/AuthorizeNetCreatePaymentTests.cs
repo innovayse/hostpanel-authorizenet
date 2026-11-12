@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
@@ -24,7 +26,13 @@ public sealed class AuthorizeNetCreatePaymentTests
         var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
 
         Assert.Equal(AuthorizeNetSamples.Reference, session.GatewayOrderId);
-        Assert.Equal("https://test.authorize.net/payment/payment?token=" + Uri.EscapeDataString(AuthorizeNetSamples.Token), session.RedirectUrl);
+        Assert.Equal(PaymentSessionKind.FormPost, session.Kind);
+        Assert.Equal("https://test.authorize.net/payment/payment", session.RedirectUrl);
+        var form = Assert.IsType<PaymentFormPost>(session.FormPost);
+        Assert.Equal(session.RedirectUrl, form.Action);
+        var field = Assert.Single(form.Fields);
+        Assert.Equal("token", field.Key);
+        Assert.Equal(AuthorizeNetSamples.Token, field.Value);
         Assert.Equal("apitest.authorize.net", Assert.Single(harness.Handler.Requests).Host);
     }
 
@@ -40,7 +48,7 @@ public sealed class AuthorizeNetCreatePaymentTests
 
         var request = Assert.Single(harness.Handler.Requests);
         Assert.Equal("api.authorize.net", request.Host);
-        Assert.StartsWith("https://accept.authorize.net/payment/payment?token=", session.RedirectUrl, StringComparison.Ordinal);
+        Assert.Equal("https://accept.authorize.net/payment/payment", session.FormPost?.Action);
         Assert.Contains(GatewayHarness.ProductionLoginId, request.Body, StringComparison.Ordinal);
         Assert.Contains(GatewayHarness.ProductionKey, request.Body, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.SandboxLoginId, request.Body, StringComparison.Ordinal);
@@ -181,6 +189,6 @@ public sealed class AuthorizeNetCreatePaymentTests
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }
 }

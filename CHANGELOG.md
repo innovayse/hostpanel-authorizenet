@@ -12,10 +12,10 @@ The first release; the version in `plugin.json` and the project is 1.0.0, and th
 
 ### Added
 
-- Authorize.Net payment gateway plugin published by Innovayse, built against `Hostpanel.Sdk` 3.5.0, manifest version 2.
+- Authorize.Net payment gateway plugin published by Innovayse, built against `Hostpanel.Sdk` 3.7.0, manifest version 2.
 - Payments through the Accept Hosted payment form: `getHostedPaymentPageRequest` over the JSON API with the order number as invoice number, the payer
-  returned to the host's address, and the payer sent to the payment page address of the mode with the form token in the query. The SDK's `PaymentSession`
-  carries an address only, so the form POST that Authorize.Net documents for the token is not expressed; see the README.
+  returned to the host's address, and the payer sent to the payment page of the mode by a form post (`PaymentSessionKind.FormPost`) that carries the form token
+  as the `token` field, as Authorize.Net documents.
 - A status read that finds the payment's transactions by invoice number among the unsettled transactions and the batches settled in the last thirty days,
   then reads the captured one with `getTransactionDetailsRequest`. A payment nobody has paid has no transaction and is `Pending`, never `Declined`.
 - `Paid` only for a captured transaction whose id and invoice number are the ones asked for, with an amount that reads exactly and is above zero, in the

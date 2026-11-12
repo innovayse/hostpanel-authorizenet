@@ -1,3 +1,5 @@
+using Hostpanel.Sdk.Plugins.Diagnostics;
+
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
 /// <summary>
@@ -26,10 +28,10 @@ internal sealed class AuthorizeNetCredentials
     /// <summary>Gets the transaction key; sent to Authorize.Net only, never written anywhere else.</summary>
     public string TransactionKey { get; }
 
-    /// <summary>Describes the credentials without showing either value.</summary>
+    /// <summary>Describes the credentials with the shared mask in place of both values.</summary>
     /// <returns>A fixed text.</returns>
     public override string ToString()
     {
-        return nameof(AuthorizeNetCredentials) + " { redacted }";
+        return $"{nameof(AuthorizeNetCredentials)} {{ {SecretMask.Text} }}";
     }
 }

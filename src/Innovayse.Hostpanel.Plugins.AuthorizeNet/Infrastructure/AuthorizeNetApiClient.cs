@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
@@ -14,9 +16,10 @@ using Microsoft.Extensions.Logging;
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 
 /// <summary>
-/// Low-level HTTP client for the Authorize.Net JSON API calls this plugin uses: the form token of the hosted payment page,
-/// the transaction lists and details, and refunds. It turns every failure into an <see cref="AuthorizeNetApiException"/> and
-/// never logs or reports a credential, a form token or a response body.
+/// Low-level HTTP client for the Authorize.Net JSON API calls this plugin uses: the form token of the hosted payment
+/// page, the transaction lists and details, and refunds. Every call goes through the shared <see cref="PluginHttp"/>.
+/// It turns every failure into an <see cref="AuthorizeNetApiException"/> and never logs or reports a credential, a
+/// form token or a response body.
 /// </summary>
 internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
 {
@@ -42,21 +45,27 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     private const string ApprovedResponseCode = "1";
 
     /// <summary>
-    /// How many days back the settled batches are read. Authorize.Net refuses a range of more than 31 days, and the day of
-    /// the call itself is inside the range, so thirty days leave no doubt about the limit.
+    /// How many days back the settled batches are read. Authorize.Net refuses a range of more than 31 days, and the
+    /// day of the call itself is inside the range, so thirty days leave no doubt about the limit.
     /// </summary>
     private const int SettledLookbackDays = 30;
 
-    /// <summary>The most pages of one list the client reads before it gives up; with 1000 lines a page that is far more than an account holds.</summary>
+    /// <summary>
+    /// The most pages of one list the client reads before it gives up; with 1000 lines a page that is far more than an
+    /// account holds.
+    /// </summary>
     private const int MaxPages = 10;
 
     /// <summary>The most settled batches the client reads in one search.</summary>
     private const int MaxBatches = 100;
 
+    /// <summary>The most bytes of one answer the client reads; a page of 1000 lines stays well inside it.</summary>
+    private const int MaxBodyBytes = 8 * 1024 * 1024;
+
     /// <summary>The format Authorize.Net takes for a settlement date: UTC, to the second.</summary>
     private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
-    /// <summary>The longest one call to Authorize.Net may take before it counts as a transport failure.</summary>
+    /// <summary>The longest one call, and then the read of its answer, may take.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>How the JSON answers of Authorize.Net are read: property names are given on the wire records.</summary>
@@ -65,10 +74,13 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     /// <summary>HTTP client used for every call to Authorize.Net.</summary>
     private readonly HttpClient _http;
 
+    /// <summary>The shared helper every call is sent and read through.</summary>
+    private readonly PluginHttp _pluginHttp;
+
     /// <summary>The API address of the environment every call goes to.</summary>
     private readonly Uri _api;
 
-    /// <summary>The credentials every call is authorised with; never written to a log or an exception message.</summary>
+    /// <summary>The credentials every call is authorised with; never written to a log or a message.</summary>
     private readonly AuthorizeNetCredentials _credentials;
 
     /// <summary>The clock the settled batch range is computed from.</summary>
@@ -81,35 +93,50 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     /// <param name="http">HTTP client used for every call.</param>
     /// <param name="mode">The environment the calls go to.</param>
     /// <param name="credentials">The credentials of that environment.</param>
-    /// <param name="time">The clock the settled batch range is computed from.</param>
+    /// <param name="time">The clock the settled batch range and the deadlines are computed from.</param>
     /// <param name="logger">Structured logger.</param>
-    public AuthorizeNetApiClient(HttpClient http, AuthorizeNetMode mode, AuthorizeNetCredentials credentials, TimeProvider time, ILogger logger)
+    public AuthorizeNetApiClient(
+        HttpClient http,
+        AuthorizeNetMode mode,
+        AuthorizeNetCredentials credentials,
+        TimeProvider time,
+        ILogger logger)
     {
         _http = http;
+        _pluginHttp = new PluginHttp(time);
         _api = AuthorizeNetEndpoints.ApiFor(mode);
         _credentials = credentials;
         _time = time;
         _logger = logger;
     }
 
-    /// <summary>Gets the bytes that start a UTF-8 text with a byte order mark, which Authorize.Net puts before its JSON.</summary>
+    /// <summary>
+    /// Gets the bytes that start a UTF-8 text with a byte order mark, which Authorize.Net puts before its JSON.
+    /// </summary>
     private static ReadOnlySpan<byte> ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
     /// <inheritdoc/>
-    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused the call, answered without a token, or could not be reached.</exception>
-    public async Task<string> CreateHostedPageTokenAsync(PaymentInstruction instruction, AuthorizeNetCurrency currency, CancellationToken ct)
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the call, answered without a token, or could not be reached.
+    /// </exception>
+    public async Task<string> CreateHostedPageTokenAsync(
+        PaymentInstruction instruction, AuthorizeNetCurrency currency, CancellationToken ct)
     {
         var body = AuthorizeNetRequests.HostedPage(_credentials, instruction, currency);
         var answer = await SendAsync<AuthorizeNetHostedPageWire>(CreatePaymentOperation, body, ct);
         EnsureOk(CreatePaymentOperation, answer.Messages);
         return string.IsNullOrWhiteSpace(answer.Token)
-            ? throw new AuthorizeNetApiException(CreatePaymentOperation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer)
+            ? throw Unusable(CreatePaymentOperation)
             : answer.Token;
     }
 
     /// <inheritdoc/>
-    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused a call, answered with something unreadable, holds more than the client reads, or could not be reached.</exception>
-    public async Task<IReadOnlyList<AuthorizeNetTransactionSummary>> FindTransactionsAsync(string invoiceNumber, CancellationToken ct)
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused a call, answered with something unreadable, holds more than the client reads, or could
+    /// not be reached.
+    /// </exception>
+    public async Task<IReadOnlyList<AuthorizeNetTransactionSummary>> FindTransactionsAsync(
+        string invoiceNumber, CancellationToken ct)
     {
         var found = await ListUnsettledAsync(invoiceNumber, ct);
         found.AddRange(await ListSettledAsync(invoiceNumber, ct));
@@ -117,48 +144,59 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     }
 
     /// <inheritdoc/>
-    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused the call, answered without a transaction, or could not be reached.</exception>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the call, answered without a transaction, or could not be reached.
+    /// </exception>
     public async Task<AuthorizeNetTransaction> GetTransactionAsync(string transactionId, CancellationToken ct)
     {
         var body = AuthorizeNetRequests.TransactionDetails(_credentials, transactionId);
         var answer = await SendAsync<AuthorizeNetTransactionDetailsWire>(GetTransactionOperation, body, ct);
         EnsureOk(GetTransactionOperation, answer.Messages);
-        return answer.Transaction?.ToDomain()
-            ?? throw new AuthorizeNetApiException(GetTransactionOperation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+        return answer.Transaction?.ToDomain() ?? throw Unusable(GetTransactionOperation);
     }
 
     /// <inheritdoc/>
-    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused the refund, did not approve it, or could not be reached.</exception>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the refund, did not approve it, or could not be reached.
+    /// </exception>
     public async Task<string> RefundAsync(
-        string transactionId, string cardLastFour, AuthorizeNetCurrency currency, long amountMinor, string refundReference, CancellationToken ct)
+        string transactionId,
+        string cardLastFour,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string refundReference,
+        CancellationToken ct)
     {
-        var body = AuthorizeNetRequests.Refund(_credentials, transactionId, cardLastFour, currency, amountMinor, refundReference);
+        var body = AuthorizeNetRequests.Refund(
+            _credentials, transactionId, cardLastFour, currency, amountMinor, refundReference);
         var answer = await SendAsync<AuthorizeNetCreateTransactionWire>(RefundOperation, body, ct);
         EnsureOk(RefundOperation, answer.Messages);
 
-        var outcome = answer.TransactionResponse
-            ?? throw new AuthorizeNetApiException(RefundOperation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+        var outcome = answer.TransactionResponse ?? throw Unusable(RefundOperation);
         if (!string.Equals(outcome.ResponseCode, ApprovedResponseCode, StringComparison.Ordinal))
         {
             var errorCode = AuthorizeNetMessagesWire.SafeCode(outcome.Errors?.FirstOrDefault()?.ErrorCode);
-            _logger.LogWarning("Authorize.Net {Operation} was not approved, error {ErrorCode}", RefundOperation, errorCode);
-            throw new AuthorizeNetApiException(RefundOperation, HttpStatusCode.OK, errorCode ?? AuthorizeNetApiException.UnusableAnswer);
+            _logger.LogWarning(
+                "Authorize.Net {Operation} was not approved, error {ErrorCode}", RefundOperation, errorCode);
+            throw new AuthorizeNetApiException(
+                RefundOperation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, errorCode);
         }
 
-        // An approved refund without a usable id is raised: the retry finds the refund again through its invoice number.
+        // An approved refund without a usable id is raised: the retry finds it again by its invoice number.
         if (outcome.TransId is { } refundId && AuthorizeNetReferences.IsValidTransactionId(refundId))
         {
             return refundId;
         }
 
-        throw new AuthorizeNetApiException(RefundOperation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+        throw Unusable(RefundOperation);
     }
 
     /// <summary>Reads the unsettled transactions and keeps those made under an invoice number.</summary>
     /// <param name="invoiceNumber">The invoice number to look for.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The matching transactions.</returns>
-    private async Task<List<AuthorizeNetTransactionSummary>> ListUnsettledAsync(string invoiceNumber, CancellationToken ct)
+    private async Task<List<AuthorizeNetTransactionSummary>> ListUnsettledAsync(
+        string invoiceNumber, CancellationToken ct)
     {
         return await ReadPagesAsync(
             ListUnsettledOperation,
@@ -167,11 +205,15 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
             ct);
     }
 
-    /// <summary>Reads the transactions of the batches settled in the last thirty days and keeps those made under an invoice number.</summary>
+    /// <summary>
+    /// Reads the transactions of the batches settled in the last thirty days and keeps those made under an invoice
+    /// number.
+    /// </summary>
     /// <param name="invoiceNumber">The invoice number to look for.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The matching transactions.</returns>
-    private async Task<List<AuthorizeNetTransactionSummary>> ListSettledAsync(string invoiceNumber, CancellationToken ct)
+    private async Task<List<AuthorizeNetTransactionSummary>> ListSettledAsync(
+        string invoiceNumber, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
         var batchesBody = AuthorizeNetRequests.SettledBatches(
@@ -184,7 +226,8 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         var ids = batches.BatchList ?? [];
         if (ids.Count > MaxBatches)
         {
-            throw new AuthorizeNetApiException(ListBatchesOperation, HttpStatusCode.OK, AuthorizeNetApiException.ListTooLong);
+            throw new AuthorizeNetApiException(
+                ListBatchesOperation, AuthorizeNetFailureKind.ListTooLong, HttpStatusCode.OK);
         }
 
         var found = new List<AuthorizeNetTransactionSummary>();
@@ -193,7 +236,7 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
             var batchId = batch.BatchId;
             if (string.IsNullOrWhiteSpace(batchId))
             {
-                throw new AuthorizeNetApiException(ListBatchesOperation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+                throw Unusable(ListBatchesOperation);
             }
 
             found.AddRange(await ReadPagesAsync(
@@ -207,9 +250,9 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     }
 
     /// <summary>
-    /// Reads a transaction list page by page until the whole list is read. A list that is longer than the client reads, or
-    /// whose size cannot be told, is raised: a search that saw only part of the list could miss the payment and take a paid
-    /// one for unpaid.
+    /// Reads a transaction list page by page until the whole list is read. A list that is longer than the client
+    /// reads, or whose size cannot be told, is raised: a search that saw only part of the list could miss the payment
+    /// and take a paid one for unpaid.
     /// </summary>
     /// <param name="operation">What is being done, for messages.</param>
     /// <param name="requestForPage">Builds the request body of a page, from its number counted from 1.</param>
@@ -235,9 +278,7 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
 
             // A short page with no total is the whole list; a full page with no total cannot be told from a cut one.
             var total = answer.TotalNumInResultSet
-                ?? (lines.Count < AuthorizeNetRequests.PageSize
-                    ? seen
-                    : throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer));
+                ?? (lines.Count < AuthorizeNetRequests.PageSize ? seen : throw Unusable(operation));
             if (seen >= total)
             {
                 return found;
@@ -245,20 +286,22 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
 
             if (lines.Count == 0)
             {
-                throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+                throw Unusable(operation);
             }
         }
 
-        throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.ListTooLong);
+        throw new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.ListTooLong, HttpStatusCode.OK);
     }
 
-    /// <summary>Sends a call and reads the answer.</summary>
+    /// <summary>Sends a call and reads the answer, through the shared <see cref="PluginHttp"/>.</summary>
     /// <typeparam name="T">The wire record of the answer.</typeparam>
     /// <param name="operation">What is being done, for messages.</param>
     /// <param name="jsonBody">The JSON body, which holds the credentials and is never logged.</param>
-    /// <param name="ct">Cancellation token of the caller; a cancellation the caller asked for stays a cancellation.</param>
+    /// <param name="ct">Cancellation token of the caller; a cancellation it asked for stays a cancellation.</param>
     /// <returns>The answer.</returns>
-    /// <exception cref="AuthorizeNetApiException">Authorize.Net answered with a failure status or something unreadable, or could not be reached in time.</exception>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net answered with a failure status or something unreadable, or could not be reached in time.
+    /// </exception>
     private async Task<T> SendAsync<T>(string operation, string jsonBody, CancellationToken ct)
         where T : class
     {
@@ -268,36 +311,52 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
         try
         {
-            using var response = await _http.SendAsync(request, timeout.Token);
-            var bytes = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+            using var response = await _pluginHttp.SendAsync(_http, request, RequestTimeout, ct);
+            PluginHttp.EnsureFinalHost(response, _api);
 
-            // Authorize.Net answers every call with 200, even a refusal; any other status is a failure of the connection.
+            // Authorize.Net answers every call with 200, even a refusal; any other status is a failure of the
+            // connection.
             if (response.StatusCode != HttpStatusCode.OK)
             {
-                _logger.LogWarning("Authorize.Net {Operation} answered HTTP {Status}", operation, (int)response.StatusCode);
-                throw new AuthorizeNetApiException(operation, response.StatusCode, null);
+                _logger.LogWarning(
+                    "Authorize.Net {Operation} answered HTTP {Status}", operation, (int)response.StatusCode);
+                throw new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.HttpStatus, response.StatusCode);
             }
 
+            var bytes = await _pluginHttp.ReadBoundedAsync(response, MaxBodyBytes, RequestTimeout, ct);
             return Read<T>(bytes, operation);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (PluginHttpException ex)
         {
-            // Only the timeout fired: the caller did not cancel.
-            _logger.LogWarning("Authorize.Net {Operation} timed out", operation);
-            throw new AuthorizeNetApiException(operation, null, null, ex);
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning("Authorize.Net {Operation} could not reach Authorize.Net: {Reason}", operation, ex.GetType().Name);
-            throw new AuthorizeNetApiException(operation, null, null, ex);
+            _logger.LogWarning("Authorize.Net {Operation} did not complete: {Fault}", operation, ex.Fault);
+            throw new AuthorizeNetApiException(operation, KindOf(ex.Fault));
         }
     }
 
-    /// <summary>Reads an answer body into a wire record, without the byte order mark Authorize.Net writes before it.</summary>
+    /// <summary>Says which kind of failure a fault of the shared HTTP helper is, through an explicit table.</summary>
+    /// <param name="fault">The fault the helper reported.</param>
+    /// <returns>The failure kind of this plugin.</returns>
+    private static AuthorizeNetFailureKind KindOf(PluginHttpFault fault)
+    {
+        return fault switch
+        {
+            PluginHttpFault.TimedOut => AuthorizeNetFailureKind.TimedOut,
+            PluginHttpFault.TooLarge => AuthorizeNetFailureKind.UnusableAnswer,
+            _ => AuthorizeNetFailureKind.Unreachable,
+        };
+    }
+
+    /// <summary>Builds the failure of an answer that is not readable or not complete.</summary>
+    /// <param name="operation">What is being done, for messages.</param>
+    /// <returns>The exception to throw.</returns>
+    private static AuthorizeNetApiException Unusable(string operation)
+    {
+        return new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.UnusableAnswer, HttpStatusCode.OK);
+    }
+
+    /// <summary>Reads an answer body into a wire record, without the byte order mark that precedes it.</summary>
     /// <typeparam name="T">The wire record.</typeparam>
     /// <param name="bytes">The response body.</param>
     /// <param name="operation">What is being done, for messages.</param>
@@ -314,32 +373,31 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
 
         try
         {
-            return JsonSerializer.Deserialize<T>(json, JsonOptions)
-                ?? throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+            return JsonSerializer.Deserialize<T>(json, JsonOptions) ?? throw Unusable(operation);
         }
         catch (JsonException)
         {
-            // The parse error is not kept as the inner exception: its message quotes the start of the body, which can hold anything.
-            throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+            // The parse error is not kept as the inner exception: its message quotes the start of the body.
+            throw Unusable(operation);
         }
     }
 
     /// <summary>Raises the failure an answer reports in its messages.</summary>
     /// <param name="operation">What is being done, for messages.</param>
-    /// <param name="messages">The messages block of the answer; may be <see langword="null"/> when the answer has none.</param>
-    /// <exception cref="AuthorizeNetApiException">The answer has no messages, or its result is not <c>Ok</c>.</exception>
+    /// <param name="messages">The messages block of the answer; may be <see langword="null"/> when it has none.</param>
+    /// <exception cref="AuthorizeNetApiException">The answer has no messages, or its result is not Ok.</exception>
     private void EnsureOk(string operation, AuthorizeNetMessagesWire? messages)
     {
         if (messages is null)
         {
-            throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, AuthorizeNetApiException.UnusableAnswer);
+            throw Unusable(operation);
         }
 
         if (!messages.IsOk)
         {
             var code = messages.FirstCode;
             _logger.LogWarning("Authorize.Net {Operation} was refused with {Code}", operation, code);
-            throw new AuthorizeNetApiException(operation, HttpStatusCode.OK, code);
+            throw new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, code);
         }
     }
 }

@@ -1,8 +1,12 @@
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
-/// <summary>Builds the address of the Accept Hosted payment page, which is always an address of Authorize.Net's own host for the mode.</summary>
+/// <summary>
+/// Builds the form that opens the Accept Hosted payment page. The page is opened with an HTML form POST that carries
+/// the form token as the <c>token</c> field, and its address is always one of Authorize.Net's own hosts for the mode.
+/// </summary>
 internal static class AuthorizeNetHostedPages
 {
     /// <summary>The host of the sandbox payment page.</summary>
@@ -14,20 +18,20 @@ internal static class AuthorizeNetHostedPages
     /// <summary>The path of the payment page on both hosts.</summary>
     private const string PagePath = "/payment/payment";
 
-    /// <summary>The query member that carries the form token.</summary>
-    private const string TokenMember = "token";
+    /// <summary>The name of the form field that carries the form token.</summary>
+    private const string TokenField = "token";
 
     /// <summary>
-    /// Builds the address the payer is sent to. The host comes from the mode and never from an answer of Authorize.Net, so
-    /// the payer cannot be sent to a foreign address; only the form token, which Authorize.Net issued for one payment and
-    /// which lapses after fifteen minutes, is appended, percent-encoded.
+    /// Builds the form the payer's browser posts. The action comes from the mode and never from an answer of
+    /// Authorize.Net, so the payer cannot be sent to a foreign address; the only field is the form token, which
+    /// Authorize.Net issued for one payment and which lapses after fifteen minutes.
     /// </summary>
     /// <param name="mode">The mode the token was issued in.</param>
     /// <param name="token">The form token from <c>getHostedPaymentPageRequest</c>.</param>
-    /// <returns>The https address of the payment page with the token.</returns>
+    /// <returns>The https action of the payment page and the token field.</returns>
     /// <exception cref="ArgumentException"><paramref name="token"/> is null, empty or white space.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a defined mode.</exception>
-    public static string UrlFor(AuthorizeNetMode mode, string token)
+    public static PaymentFormPost FormFor(AuthorizeNetMode mode, string token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
 
@@ -37,6 +41,8 @@ internal static class AuthorizeNetHostedPages
             AuthorizeNetMode.Production => ProductionHost,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown Authorize.Net mode."),
         };
-        return $"https://{host}{PagePath}?{TokenMember}={Uri.EscapeDataString(token)}";
+        return new PaymentFormPost(
+            $"https://{host}{PagePath}",
+            [new KeyValuePair<string, string>(TokenField, token)]);
     }
 }

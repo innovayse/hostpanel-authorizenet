@@ -1,5 +1,6 @@
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
@@ -273,7 +274,7 @@ public sealed class AuthorizeNetRefundTests
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.RefundAsync(Instruction, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }
 
     /// <summary>A refund the host should never ask for is refused before any call.</summary>

@@ -61,6 +61,7 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None));
 
+        Assert.Equal(AuthorizeNetFailureKind.HttpStatus, ex.Kind);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.HttpStatus);
         Assert.DoesNotContain(AuthorizeNetSamples.Detail, ex.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(LoginId, ex.ToString(), StringComparison.Ordinal);
@@ -77,7 +78,7 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
         Assert.DoesNotContain(AuthorizeNetSamples.Detail, ex.ToString(), StringComparison.Ordinal);
     }
 
@@ -92,6 +93,8 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None));
 
+        Assert.Equal(AuthorizeNetFailureKind.Unreachable, ex.Kind);
+        Assert.Null(ex.InnerException);
         Assert.Null(ex.HttpStatus);
         Assert.DoesNotContain(AuthorizeNetSamples.Detail, ex.Message, StringComparison.Ordinal);
     }
@@ -143,7 +146,7 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.ListTooLong, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.ListTooLong, ex.Kind);
     }
 
     /// <summary>A full page without a total cannot be told from a cut list, so it is raised.</summary>
@@ -157,7 +160,7 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }
 
     /// <summary>A short page without a total is the whole list, and an empty list without a total is empty.</summary>
@@ -202,7 +205,7 @@ public sealed class AuthorizeNetApiClientTests
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
 
-        Assert.Equal(AuthorizeNetApiException.UnusableAnswer, ex.Code);
+        Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }
 
     /// <summary>A message code that is not a short run of letters and digits is not repeated anywhere.</summary>

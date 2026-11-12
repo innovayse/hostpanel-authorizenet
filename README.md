@@ -12,7 +12,7 @@ Accept Hosted payment form; the plugin reports the payment's state to the host a
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `authorizenet`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - API: the Authorize.Net JSON API, `https://apitest.authorize.net/xml/v1/request.api` (sandbox) and `https://api.authorize.net/xml/v1/request.api` (production).
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
@@ -21,7 +21,7 @@ separate .NET class library that references only the published `Hostpanel.Sdk` p
 
 | Host operation | Authorize.Net API | Notes |
 |---|---|---|
-| Start a payment | `getHostedPaymentPageRequest` | One `authCaptureTransaction` with the amount, the currency, the order number as `invoiceNumber` and the invoice text as description (cut to 255 characters). The return address is sent as the receipt and the cancel address of the payment form. The order number is the gateway order id, so it must be one to twenty letters, digits, dots, hyphens or underscores; anything else is refused before a call. The return address must be an absolute `https` address. The payer is sent to the payment page of the mode (`https://test.authorize.net/payment/payment` or `https://accept.authorize.net/payment/payment`) with the form token in the query. The address is built from the mode and never taken from an answer. See "The payment page and the form POST" below. |
+| Start a payment | `getHostedPaymentPageRequest` | One `authCaptureTransaction` with the amount, the currency, the order number as `invoiceNumber` and the invoice text as description (cut to 255 characters). The return address is sent as the receipt and the cancel address of the payment form. The order number is the gateway order id, so it must be one to twenty letters, digits, dots, hyphens or underscores; anything else is refused before a call. The return address must be an absolute `https` address. The payer's browser posts the form token, as the `token` field, to the payment page of the mode (`https://test.authorize.net/payment/payment` or `https://accept.authorize.net/payment/payment`); the session is a form post. The address is built from the mode and never taken from an answer. |
 | Read the status | `getUnsettledTransactionListRequest`, `getSettledBatchListRequest`, `getTransactionListRequest`, then `getTransactionDetailsRequest` | Authorize.Net cannot be searched by invoice number, so the plugin reads the unsettled transactions and the batches settled in the last thirty days page by page and keeps the lines made under the payment's invoice number. A list the client will not read to its end (more than ten pages of 1000 lines, a full page without a total) is raised, never read as "not there". A captured transaction (`capturedPendingSettlement` or `settledSuccessfully`) is read in detail and is `Paid` only when its transaction id and invoice number are the ones asked for, its amount reads exactly and is above zero, and its currency is the configured one. Anything else that says captured is `Pending` and logs a warning, so it credits nothing. A payment nobody has paid has no transaction at Authorize.Net and is `Pending`, never `Declined`. `declined`, `voided`, `expired`, `failedReview` and `generalError` are `Declined` when every transaction of the payment is one of them. Reviews, held payments, a failed settlement and every unknown status are `Pending`. Two different captured transactions under one invoice number, and a refusal or an outage while reading, are raised so the host asks again. |
 | Refund | lists as above, `getTransactionDetailsRequest`, then `createTransactionRequest` with `refundTransaction` | Full or partial, in the payment's currency, only for a payment that has settled (`settledSuccessfully`) and was paid by card: the refund carries the last four digits of the card, `XXXX` as the expiration date and the transaction id. A payment that is captured but not yet settled is refused until it settles. A refund is refused when it, with what the host has already refunded, is more than the payment holds, or when the amount of the payment cannot be read. Authorize.Net has no idempotency key: the host's refund id is digested into a reference of twenty characters (`R` and nineteen hexadecimal digits) that is sent as the refund's `invoiceNumber`, and every call first looks that number up in the same lists and answers the transaction id of a refund it finds without sending anything. A lookup that fails sends nothing. The overload without a refund id gives every call its own, so two refunds of one amount are both made. |
 
@@ -33,14 +33,12 @@ It must be the currency of the Authorize.Net merchant account; the plugin cannot
 
 ## The payment page and the form POST
 
-Authorize.Net documents that the payer is sent to the payment page by an HTML POST of the form token to `https://accept.authorize.net/payment/payment`. The SDK
-contract cannot express a POST: `PaymentSession` is a gateway order id and a redirect address, `PaymentInstruction` carries no way to ask for another method, the
-host redirects the browser to the address it gets, and a plugin page served through the callback door is answered with a policy that lets nothing run. This
-plugin therefore does the one thing the contract allows and sends the payer to the payment page address with the token as a query value. Whether the payment page
-accepts a token that way has not been checked against Authorize.Net (see the assumptions below). If it does not, the payment page will not open from the host
-until the SDK can carry a form POST; no workaround is built into the plugin.
+Authorize.Net documents that the payer is sent to the payment page by an HTML POST of the form token to
+`https://accept.authorize.net/payment/payment`. The plugin answers a form post session (`PaymentSessionKind.FormPost`,
+SDK 3.7.0): the action is the payment page address of the mode, built from the mode and never taken from an answer, and
+the one field is `token`. The host renders the form and the payer's browser posts it.
 
-The form token is issued for one payment and lapses after fifteen minutes. It is a part of the address the payer is sent to, and it is never written to a log.
+The form token is issued for one payment and lapses after fifteen minutes. It is a hidden form field, and it is never written to a log.
 
 ## Settings
 
@@ -74,8 +72,8 @@ Authorize.Net's own state.
 
 These follow Authorize.Net's published documentation and have not been run against Authorize.Net from this repository, because the tests never reach the network:
 
-- The payment page opens from an address with the token in the query. Authorize.Net documents an HTML POST. This is the one assumption the plugin cannot work
-  without, and it cannot be settled from the plugin: see "The payment page and the form POST".
+- The payment page opens from a POST of the `token` field to `https://accept.authorize.net/payment/payment`, as Authorize.Net documents. This has
+  not been run against Authorize.Net from this repository.
 - The JSON answers are not wrapped in the name of the request (`token`, `transaction`, `transactions`, `batchList` and `transactionResponse` are top-level members), start
   with a byte order mark that the client removes, and carry `messages.message` as a list.
 - The unsettled list and the batch transaction list carry the `invoiceNumber` of every transaction, and a list without a total (`totalNumInResultSet`) holds the whole
