@@ -4,9 +4,12 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 
 /// <summary>
-/// The captured transaction of each payment, kept in the host's plugin store under the payment reference. Authorize.Net can
-/// only be searched through its transaction lists, which reach back thirty days of settlements, while the host may refund a
-/// payment much later; the host only ever asks for a refund after a status read has reported the payment paid, and that read
+/// The captured transaction of each payment, kept in the host's plugin store under the payment reference. Authorize.Net
+/// can
+/// only be searched through its transaction lists, which reach back thirty days of settlements, while the host may
+/// refund a
+/// payment much later; the host only ever asks for a refund after a status read has reported the payment paid, and that
+/// read
 /// writes here. A payment paid before the plugin saw it is found through the lists as long as they reach.
 /// </summary>
 internal sealed class AuthorizeNetTransactionLedger
@@ -25,9 +28,11 @@ internal sealed class AuthorizeNetTransactionLedger
     }
 
     /// <summary>Finds the transaction kept for a payment.</summary>
-    /// <param name="reference">The payment reference; must satisfy <see cref="AuthorizeNetReferences.IsValidReference"/>.</param>
+    /// <param name="reference">The payment reference; must satisfy <see
+    /// cref="AuthorizeNetReferences.IsValidReference"/>.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The transaction id, or <see langword="null"/> when none is kept or the kept text is not a transaction id.</returns>
+    /// <returns>The transaction id, or <see langword="null"/> when none is kept or the kept text is not a transaction
+    /// id.</returns>
     public async Task<string?> FindAsync(string reference, CancellationToken ct)
     {
         var kept = await _store.GetAsync(KeyPrefix + reference, ct);
@@ -35,14 +40,18 @@ internal sealed class AuthorizeNetTransactionLedger
     }
 
     /// <summary>Keeps the captured transaction of a payment.</summary>
-    /// <param name="reference">The payment reference; must satisfy <see cref="AuthorizeNetReferences.IsValidReference"/>.</param>
-    /// <param name="transactionId">The id of the captured transaction; must satisfy <see cref="AuthorizeNetReferences.IsValidTransactionId"/>.</param>
+    /// <param name="reference">The payment reference; must satisfy <see
+    /// cref="AuthorizeNetReferences.IsValidReference"/>.</param>
+    /// <param name="transactionId">The id of the captured transaction; must satisfy <see
+    /// cref="AuthorizeNetReferences.IsValidTransactionId"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task that completes when the transaction is kept.</returns>
-    /// <exception cref="ArgumentException">The reference or the transaction id has not the shape the store may hold.</exception>
+    /// <exception cref="ArgumentException">The reference or the transaction id has not the shape the store may
+    /// hold.</exception>
     public async Task RememberAsync(string reference, string transactionId, CancellationToken ct)
     {
-        if (!AuthorizeNetReferences.IsValidReference(reference) || !AuthorizeNetReferences.IsValidTransactionId(transactionId))
+        if (!AuthorizeNetReferences.IsValidReference(reference)
+            || !AuthorizeNetReferences.IsValidTransactionId(transactionId))
         {
             throw new ArgumentException("The reference or the transaction id is not in a form that can be kept.");
         }

@@ -5,16 +5,21 @@
 [Payment gateway guide](https://hostpanel.innovayse.com/docs/payments/gateways) |
 [Discord](https://discord.gg/NfqTkyTgD)
 
-**Configuration.** The settings are listed below. For how payment gateways are set up and how online payments are confirmed, see the [payment gateway guide](https://hostpanel.innovayse.com/docs/payments/gateways) in the Hostpanel documentation.
+**Configuration.** The settings are listed below. For how payment gateways are set up and how online payments are
+confirmed, see the [payment gateway guide](https://hostpanel.innovayse.com/docs/payments/gateways) in the Hostpanel
+documentation.
 
-A payment gateway plugin for [Hostpanel](https://github.com/innovayse/hostpanel), owned and published by Innovayse. Clients pay an invoice on Authorize.Net's
-Accept Hosted payment form; the plugin reports the payment's state to the host and refunds a settled card payment on request. It is an external plugin: a
+A payment gateway plugin for [Hostpanel](https://github.com/innovayse/hostpanel), owned and published by Innovayse.
+Clients pay an invoice on Authorize.Net's
+Accept Hosted payment form; the plugin reports the payment's state to the host and refunds a settled card payment on
+request. It is an external plugin: a
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `authorizenet`, type `Payment`, manifest version 2.
 - SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
-- API: the Authorize.Net JSON API, `https://apitest.authorize.net/xml/v1/request.api` (sandbox) and `https://api.authorize.net/xml/v1/request.api` (production).
+- API: the Authorize.Net JSON API, `https://apitest.authorize.net/xml/v1/request.api` (sandbox) and
+  `https://api.authorize.net/xml/v1/request.api` (production).
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
 ## What it does
@@ -25,10 +30,12 @@ separate .NET class library that references only the published `Hostpanel.Sdk` p
 | Read the status | `getUnsettledTransactionListRequest`, `getSettledBatchListRequest`, `getTransactionListRequest`, then `getTransactionDetailsRequest` | Authorize.Net cannot be searched by invoice number, so the plugin reads the unsettled transactions and the batches settled in the last thirty days page by page and keeps the lines made under the payment's invoice number. A list the client will not read to its end (more than ten pages of 1000 lines, a full page without a total) is raised, never read as "not there". A captured transaction (`capturedPendingSettlement` or `settledSuccessfully`) is read in detail and is `Paid` only when its transaction id and invoice number are the ones asked for, its amount reads exactly and is above zero, and its currency is the configured one. Anything else that says captured is `Pending` and logs a warning, so it credits nothing. A payment nobody has paid has no transaction at Authorize.Net and is `Pending`, never `Declined`. `declined`, `voided`, `expired`, `failedReview` and `generalError` are `Declined` when every transaction of the payment is one of them. Reviews, held payments, a failed settlement and every unknown status are `Pending`. Two different captured transactions under one invoice number, and a refusal or an outage while reading, are raised so the host asks again. |
 | Refund | lists as above, `getTransactionDetailsRequest`, then `createTransactionRequest` with `refundTransaction` | Full or partial, in the payment's currency, only for a payment that has settled (`settledSuccessfully`) and was paid by card: the refund carries the last four digits of the card, `XXXX` as the expiration date and the transaction id. A payment that is captured but not yet settled is refused until it settles. A refund is refused when it, with what the host has already refunded, is more than the payment holds, or when the amount of the payment cannot be read. Authorize.Net has no idempotency key: the host's refund id is digested into a reference of twenty characters (`R` and nineteen hexadecimal digits) that is sent as the refund's `invoiceNumber`, and every call first looks that number up in the same lists and answers the transaction id of a refund it finds without sending anything. A lookup that fails sends nothing. The overload without a refund id gives every call its own, so two refunds of one amount are both made. |
 
-Amounts: the host's minor units are converted with the currency's ISO 4217 exponent (two decimals for every currency the plugin offers). Authorize.Net takes the
+Amounts: the host's minor units are converted with the currency's ISO 4217 exponent (two decimals for every currency the
+plugin offers). Authorize.Net takes the
 value as text with those decimals (`10.50`). An amount it reports with more decimals is not rounded and is not credited.
 
-The transaction details do not repeat the currency of a transaction, so a paid status carries the currency this plugin charges in, which is the one it asked for.
+The transaction details do not repeat the currency of a transaction, so a paid status carries the currency this plugin
+charges in, which is the one it asked for.
 It must be the currency of the Authorize.Net merchant account; the plugin cannot see a mismatch.
 
 ## The payment page and the form POST
@@ -38,7 +45,15 @@ Authorize.Net documents that the payer is sent to the payment page by an HTML PO
 SDK 3.7.0): the action is the payment page address of the mode, built from the mode and never taken from an answer, and
 the one field is `token`. The host renders the form and the payer's browser posts it.
 
-The form token is issued for one payment and lapses after fifteen minutes. It is a hidden form field, and it is never written to a log.
+The form token is issued for one payment and lapses after fifteen minutes. It is a hidden form field, and it is never
+written to a log.
+
+## Response codes
+
+A refusal is classified only from an explicit table of the codes Authorize.Net documents at
+https://developer.authorize.net/api/reference/responseCodes.html (`AuthorizeNetResponseCodes`). Every code in the table
+is taken from that page. A refusal with a code that is not in the table is not understood: it is raised as an unusable
+answer, and the text of the code is never repeated.
 
 ## Settings
 
@@ -53,56 +68,76 @@ Configured on the Integrations page after installing the plugin.
 | `production_transaction_key` | secret | for production mode | The transaction key of the production account. Stored encrypted by the host and never logged. |
 | `currency` | select (10 currencies) | yes | The one currency the plugin charges in: AUD, CAD, DKK, EUR, GBP, NOK, NZD, PLN, SEK or USD. It must be the currency of the merchant account. The host offers Authorize.Net only for invoices in this currency. |
 
-Each mode reads the credentials of its own environment and of no other: a sandbox call can never carry production credentials, and a missing credential is refused
+Each mode reads the credentials of its own environment and of no other: a sandbox call can never carry production
+credentials, and a missing credential is refused
 naming the setting. Pasted values are trimmed.
 
 ## State kept by the plugin
 
-When a status read finds a payment captured, the plugin keeps the transaction id in the host's plugin store under `authorizenet:transaction:<reference>`. A later
-status read and a refund use it, so a refund does not depend on how far back the transaction lists reach (thirty days of settlements). A payment the plugin never saw
-paid is found through the lists as long as they reach. The refund lookup and a status read of a payment that is not in the store read the lists, which is one call for
-the unsettled transactions, one for the batch list and one for every batch settled in the last thirty days; the host's reconciliation backs off between its asks.
+When a status read finds a payment captured, the plugin keeps the transaction id in the host's plugin store under
+`authorizenet:transaction:<reference>`. A later
+status read and a refund use it, so a refund does not depend on how far back the transaction lists reach (thirty days of
+settlements). A payment the plugin never saw
+paid is found through the lists as long as they reach. The refund lookup and a status read of a payment that is not in
+the store read the lists, which is one call for
+the unsettled transactions, one for the batch list and one for every batch settled in the last thirty days; the host's
+reconciliation backs off between its asks.
 
 ## No webhook
 
-The plugin has no webhook route and declares no capability and no external origin. Settlement is the host's polling of `GetStatusAsync`, which always reads
+The plugin has no webhook route and declares no capability and no external origin. Settlement is the host's polling of
+`GetStatusAsync`, which always reads
 Authorize.Net's own state.
 
 ## Assumptions to verify in the sandbox
 
-These follow Authorize.Net's published documentation and have not been run against Authorize.Net from this repository, because the tests never reach the network:
+These follow Authorize.Net's published documentation and have not been run against Authorize.Net from this repository,
+because the tests never reach the network:
 
-- The payment page opens from a POST of the `token` field to `https://accept.authorize.net/payment/payment`, as Authorize.Net documents. This has
+- The payment page opens from a POST of the `token` field to `https://accept.authorize.net/payment/payment`, as
+  Authorize.Net documents. This has
   not been run against Authorize.Net from this repository.
-- The JSON answers are not wrapped in the name of the request (`token`, `transaction`, `transactions`, `batchList` and `transactionResponse` are top-level members), start
+- The JSON answers are not wrapped in the name of the request (`token`, `transaction`, `transactions`, `batchList` and
+  `transactionResponse` are top-level members), start
   with a byte order mark that the client removes, and carry `messages.message` as a list.
-- The unsettled list and the batch transaction list carry the `invoiceNumber` of every transaction, and a list without a total (`totalNumInResultSet`) holds the whole
+- The unsettled list and the batch transaction list carry the `invoiceNumber` of every transaction, and a list without a
+  total (`totalNumInResultSet`) holds the whole
   of a page shorter than 1000 lines. An empty list may omit its `transactions`.
-- A refund sent with `order.invoiceNumber` keeps it, and is listed under it with the status `refundPendingSettlement` or `refundSettledSuccessfully`. The retry lookup
+- A refund sent with `order.invoiceNumber` keeps it, and is listed under it with the status `refundPendingSettlement` or
+  `refundSettledSuccessfully`. The retry lookup
   relies on this.
-- A refund of a settled card transaction needs only the transaction id, the last four digits and a masked expiration date, and the card number in the transaction
+- A refund of a settled card transaction needs only the transaction id, the last four digits and a masked expiration
+  date, and the card number in the transaction
   details ends in the four digits (`XXXX1111`).
-- The members of every JSON object are read in the order Authorize.Net's schema lists them, which is the order the plugin writes them in.
-- `hostedPaymentReturnOptions` with a return address and a cancel address sends the payer back to the host from the receipt page and from the cancel button, and the
+- The members of every JSON object are read in the order Authorize.Net's schema lists them, which is the order the
+  plugin writes them in.
+- `hostedPaymentReturnOptions` with a return address and a cancel address sends the payer back to the host from the
+  receipt page and from the cancel button, and the
   hosted request takes `currencyCode`.
 - The details of a captured transaction carry a `settleAmount` or an `authAmount`, and that amount is the amount paid.
 
 ## Marketplace listing
 
-The cover and three screenshots, each 1600 by 1000 pixels, are in `screenshots/` and ship in the package; their editable SVG sources are in `design/`. Only generic
+The cover and three screenshots, each 1600 by 1000 pixels, are in `screenshots/` and ship in the package; their editable
+SVG sources are in `design/`. Only generic
 example data is shown.
 
 ## Brand assets
 
-The plugin icon, the cover and the screenshots show the official Authorize.Net logo, unaltered. It comes from the Authorize.Net website, which offers no brand page or
-logo pack: https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-white.svg (dark letters, for the icon and the light screenshots) and
-https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-footer.svg (white letters, for the dark cover and hero). The icon adds only a `role` and a `title`
-to the file. The line "A Visa Solution" is a part of the official logo. The Authorize.Net name and logo belong to their owner and are used here only to identify the
+The plugin icon, the cover and the screenshots show the official Authorize.Net logo, unaltered. It comes from the
+Authorize.Net website, which offers no brand page or
+logo pack: https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-white.svg (dark letters, for the icon
+and the light screenshots) and
+https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-footer.svg (white letters, for the dark cover and
+hero). The icon adds only a `role` and a `title`
+to the file. The line "A Visa Solution" is a part of the official logo. The Authorize.Net name and logo belong to their
+owner and are used here only to identify the
 service this plugin connects to; they are not licensed under this repository's license.
 
 ## Development
 
-Rules for changing this repository are in [rules/](rules/README.md). Build and test in a container with the repository's `.editorconfig`; warnings are errors:
+Rules for changing this repository are in [rules/](rules/README.md). Build and test in a container with the repository's
+`.editorconfig`; warnings are errors:
 
 ```bash
 dotnet build -p:NuGetAudit=false

@@ -40,7 +40,8 @@ public sealed class AuthorizeNetStatusesTests
         Assert.Equal(AuthorizeNetStatusKind.Refund, AuthorizeNetStatuses.Classify(word));
     }
 
-    /// <summary>Everything unfinished, held, failed to settle, returned or unknown is pending, never paid and never declined.</summary>
+    /// <summary>Everything unfinished, held, failed to settle, returned or unknown is pending, never paid and never
+    /// declined.</summary>
     /// <param name="word">The status word.</param>
     [Theory]
     [InlineData("authorizedPendingCapture")]

@@ -10,9 +10,12 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 internal static class AuthorizeNetStatusMapper
 {
     /// <summary>
-    /// Maps a transaction. A payment is paid only when Authorize.Net says it was captured and the answer checks out: it is
-    /// the transaction that was asked for, made under the payment's reference, with an amount that reads exactly and is above
-    /// zero, in the currency this plugin charges in. Otherwise it is pending, which credits nothing, so a half-readable answer
+    /// Maps a transaction. A payment is paid only when Authorize.Net says it was captured and the answer checks out: it
+    /// is
+    /// the transaction that was asked for, made under the payment's reference, with an amount that reads exactly and is
+    /// above
+    /// zero, in the currency this plugin charges in. Otherwise it is pending, which credits nothing, so a half-readable
+    /// answer
     /// never pays an invoice. A refused, voided or lapsed transaction is declined, and everything else is pending.
     /// </summary>
     /// <param name="transaction">The transaction as Authorize.Net reports it.</param>
@@ -39,7 +42,8 @@ internal static class AuthorizeNetStatusMapper
         }
     }
 
-    /// <summary>Maps a transaction Authorize.Net calls captured, failing closed when the answer does not check out.</summary>
+    /// <summary>Maps a transaction Authorize.Net calls captured, failing closed when the answer does not check
+    /// out.</summary>
     /// <param name="transaction">The transaction as Authorize.Net reports it.</param>
     /// <param name="requestedTransactionId">The transaction id that was asked about.</param>
     /// <param name="reference">The payment reference the transaction must belong to.</param>
@@ -57,13 +61,15 @@ internal static class AuthorizeNetStatusMapper
         if (!transaction.IsFor(requestedTransactionId, reference) || amountMinor is null)
         {
             logger.LogWarning(
-                "Authorize.Net transaction {TransactionId} of payment {Reference} reads {Status} but its ids or its amount do not check out, so it is reported as pending",
+                "Authorize.Net transaction {TransactionId} of payment {Reference} reads {Status} but its ids or "
+                + "its amount do not check out, so it is reported as pending",
                 requestedTransactionId,
                 reference,
                 transaction.Status);
             return new GatewayPaymentStatus(GatewayPaymentState.Pending, null, transaction.Status);
         }
 
-        return new GatewayPaymentStatus(GatewayPaymentState.Paid, transaction.TransactionId, transaction.Status, amountMinor, currency.Numeric);
+        return new GatewayPaymentStatus(
+            GatewayPaymentState.Paid, transaction.TransactionId, transaction.Status, amountMinor, currency.Numeric);
     }
 }

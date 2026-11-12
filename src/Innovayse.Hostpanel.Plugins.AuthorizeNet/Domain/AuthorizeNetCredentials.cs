@@ -12,7 +12,8 @@ internal sealed class AuthorizeNetCredentials
     /// <summary>Initializes the credentials.</summary>
     /// <param name="loginId">The API login id of the environment.</param>
     /// <param name="transactionKey">The transaction key of the environment.</param>
-    /// <exception cref="ArgumentException"><paramref name="loginId"/> or <paramref name="transactionKey"/> is null, empty or white space.</exception>
+    /// <exception cref="ArgumentException"><paramref name="loginId"/> or <paramref name="transactionKey"/> is null,
+    /// empty or white space.</exception>
     public AuthorizeNetCredentials(string loginId, string transactionKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(loginId);

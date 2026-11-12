@@ -15,8 +15,10 @@ internal sealed record AuthorizeNetTransactionWire(
     [property: JsonPropertyName("transId"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? TransId,
     [property: JsonPropertyName("transactionStatus")] string? TransactionStatus,
     [property: JsonPropertyName("order")] AuthorizeNetOrderWire? Order = null,
-    [property: JsonPropertyName("settleAmount"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? SettleAmount = null,
-    [property: JsonPropertyName("authAmount"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? AuthAmount = null,
+    [property: JsonPropertyName("settleAmount"),
+        JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? SettleAmount = null,
+    [property: JsonPropertyName("authAmount"),
+        JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? AuthAmount = null,
     [property: JsonPropertyName("payment")] AuthorizeNetPaymentWire? Payment = null)
 {
     /// <summary>The number of digits of a card number the plugin keeps.</summary>
@@ -35,7 +37,8 @@ internal sealed record AuthorizeNetTransactionWire(
     }
 
     /// <summary>Takes the last four digits of a masked card number.</summary>
-    /// <param name="cardNumber">The masked card number, for example <c>XXXX1111</c>; may be <see langword="null"/>.</param>
+    /// <param name="cardNumber">The masked card number, for example <c>XXXX1111</c>; may be <see
+    /// langword="null"/>.</param>
     /// <returns>The four digits, or <see langword="null"/> when the number does not end in four digits.</returns>
     private static string? LastFour(string? cardNumber)
     {

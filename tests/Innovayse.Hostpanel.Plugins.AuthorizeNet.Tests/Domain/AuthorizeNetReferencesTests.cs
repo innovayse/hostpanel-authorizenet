@@ -63,13 +63,15 @@ public sealed class AuthorizeNetReferencesTests
         Assert.NotEqual(AuthorizeNetReferences.ForRefund("refund-1"), AuthorizeNetReferences.ForRefund("refund-2"));
     }
 
-    /// <summary>Two long ids that differ only at the end are two refunds: the id is digested whole, never cut.</summary>
+    /// <summary>Two long ids that differ only at the end are two refunds: the id is digested whole, never
+    /// cut.</summary>
     [Fact]
     public void ForRefund_DigestsTheWholeId()
     {
         var shared = new string('a', 60);
 
-        Assert.NotEqual(AuthorizeNetReferences.ForRefund(shared + "1111"), AuthorizeNetReferences.ForRefund(shared + "2222"));
+        Assert.NotEqual(AuthorizeNetReferences.ForRefund(shared + "1111"),
+            AuthorizeNetReferences.ForRefund(shared + "2222"));
     }
 
     /// <summary>A blank refund id would match every refund, so it is refused.</summary>

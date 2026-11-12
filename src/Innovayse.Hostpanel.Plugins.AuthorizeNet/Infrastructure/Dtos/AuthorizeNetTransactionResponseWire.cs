@@ -8,6 +8,8 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Dtos;
 /// <param name="TransId">The transaction id Authorize.Net assigned.</param>
 /// <param name="Errors">The errors of a refused transaction.</param>
 internal sealed record AuthorizeNetTransactionResponseWire(
-    [property: JsonPropertyName("responseCode"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? ResponseCode,
-    [property: JsonPropertyName("transId"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? TransId = null,
+    [property: JsonPropertyName("responseCode"),
+        JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? ResponseCode,
+    [property: JsonPropertyName("transId"),
+        JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? TransId = null,
     [property: JsonPropertyName("errors")] IReadOnlyList<AuthorizeNetTransactionErrorWire>? Errors = null);

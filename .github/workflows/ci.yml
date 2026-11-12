@@ -62,7 +62,8 @@ jobs:
           cp screenshots/*.webp dist/authorizenet/screenshots/
           count=$(find dist/authorizenet -type f | wc -l)
           if [ "$count" -ne "$((4 + $(ls screenshots/*.webp | wc -l)))" ]; then
-            echo "Expected the assembly, the manifest, the changelog, the icon and the screenshots only, found $count files."
+            echo "Expected the assembly, the manifest, the changelog, the icon and the screenshots only," \
+              "found $count files."
             exit 1
           fi
           if [ -e "$out/Hostpanel.Sdk.dll" ]; then

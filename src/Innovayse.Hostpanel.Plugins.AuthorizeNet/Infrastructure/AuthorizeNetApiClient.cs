@@ -175,9 +175,7 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         var outcome = answer.TransactionResponse ?? throw Unusable(RefundOperation);
         if (!string.Equals(outcome.ResponseCode, ApprovedResponseCode, StringComparison.Ordinal))
         {
-            var errorCode = AuthorizeNetMessagesWire.SafeCode(outcome.Errors?.FirstOrDefault()?.ErrorCode);
-            _logger.LogWarning(
-                "Authorize.Net {Operation} was not approved, error {ErrorCode}", RefundOperation, errorCode);
+            throw Refused(RefundOperation, outcome.Errors?.FirstOrDefault()?.ErrorCode);
             throw new AuthorizeNetApiException(
                 RefundOperation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, errorCode);
         }
@@ -356,6 +354,27 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         return new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.UnusableAnswer, HttpStatusCode.OK);
     }
 
+
+    /// <summary>
+    /// Builds the failure of a refusal from the table of documented codes. A code that is missing or not in the table
+    /// is not a refusal this plugin understands, so it is an unusable answer and its text is never repeated.
+    /// </summary>
+    /// <param name="operation">What is being done, for messages.</param>
+    /// <param name="code">The code as Authorize.Net sent it; may be <see langword="null"/>.</param>
+    /// <returns>The exception to throw.</returns>
+    private AuthorizeNetApiException Refused(string operation, string? code)
+    {
+        if (!AuthorizeNetResponseCodes.TryClassify(code, out var refusal))
+        {
+            _logger.LogWarning("Authorize.Net {Operation} was refused with a code that is not documented", operation);
+            return Unusable(operation);
+        }
+
+        _logger.LogWarning("Authorize.Net {Operation} was refused: {Refusal}", operation, refusal);
+        return new AuthorizeNetApiException(
+            operation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, code, refusal);
+    }
+
     /// <summary>Reads an answer body into a wire record, without the byte order mark that precedes it.</summary>
     /// <typeparam name="T">The wire record.</typeparam>
     /// <param name="bytes">The response body.</param>
@@ -395,8 +414,7 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
 
         if (!messages.IsOk)
         {
-            var code = messages.FirstCode;
-            _logger.LogWarning("Authorize.Net {Operation} was refused with {Code}", operation, code);
+            throw Refused(operation, messages.FirstCode);
             throw new AuthorizeNetApiException(operation, AuthorizeNetFailureKind.Refused, HttpStatusCode.OK, code);
         }
     }

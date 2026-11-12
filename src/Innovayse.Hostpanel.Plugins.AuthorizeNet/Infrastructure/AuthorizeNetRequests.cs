@@ -5,28 +5,34 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 
 /// <summary>
-/// Builds the JSON bodies this plugin sends to Authorize.Net. Authorize.Net reads a JSON body as the XML of its schema, so
-/// the members of every object are written in the order the schema lists them; <see cref="JsonObject"/> keeps the order they
+/// Builds the JSON bodies this plugin sends to Authorize.Net. Authorize.Net reads a JSON body as the XML of its schema,
+/// so
+/// the members of every object are written in the order the schema lists them; <see cref="JsonObject"/> keeps the order
+/// they
 /// are added in.
 /// </summary>
 internal static class AuthorizeNetRequests
 {
-    /// <summary>The name of the request that asks for the form token of the payment page; it is the root member of the body.</summary>
+    /// <summary>The name of the request that asks for the form token of the payment page; it is the root member of the
+    /// body.</summary>
     public const string HostedPageRequest = "getHostedPaymentPageRequest";
 
     /// <summary>The name of the request that reads one transaction; it is the root member of the body.</summary>
     public const string TransactionDetailsRequest = "getTransactionDetailsRequest";
 
-    /// <summary>The name of the request that lists the unsettled transactions; it is the root member of the body.</summary>
+    /// <summary>The name of the request that lists the unsettled transactions; it is the root member of the
+    /// body.</summary>
     public const string UnsettledListRequest = "getUnsettledTransactionListRequest";
 
     /// <summary>The name of the request that lists the settled batches; it is the root member of the body.</summary>
     public const string SettledBatchListRequest = "getSettledBatchListRequest";
 
-    /// <summary>The name of the request that lists the transactions of a settled batch; it is the root member of the body.</summary>
+    /// <summary>The name of the request that lists the transactions of a settled batch; it is the root member of the
+    /// body.</summary>
     public const string BatchTransactionsRequest = "getTransactionListRequest";
 
-    /// <summary>The name of the request that creates a transaction, here a refund; it is the root member of the body.</summary>
+    /// <summary>The name of the request that creates a transaction, here a refund; it is the root member of the
+    /// body.</summary>
     public const string CreateTransactionRequest = "createTransactionRequest";
 
     /// <summary>The sort key of a transaction list: the moment the transaction was submitted.</summary>
@@ -41,7 +47,8 @@ internal static class AuthorizeNetRequests
     /// <summary>The transaction type that returns money from a settled transaction.</summary>
     private const string RefundType = "refundTransaction";
 
-    /// <summary>The expiration date Authorize.Net takes for a refund: the card number is masked, so the date is too.</summary>
+    /// <summary>The expiration date Authorize.Net takes for a refund: the card number is masked, so the date is
+    /// too.</summary>
     private const string MaskedExpirationDate = "XXXX";
 
     /// <summary>The label of the button that sends the payer back to the host from the receipt page.</summary>
@@ -54,20 +61,24 @@ internal static class AuthorizeNetRequests
     public const int PageSize = 1000;
 
     /// <summary>
-    /// Builds the form token request for one payment: one authorize-and-capture transaction under the host's order number as
+    /// Builds the form token request for one payment: one authorize-and-capture transaction under the host's order
+    /// number as
     /// invoice number, with the payer returned to the host's address from the receipt and from the cancel button.
     /// </summary>
     /// <param name="credentials">The credentials of the environment.</param>
     /// <param name="instruction">The host's payment instruction.</param>
     /// <param name="currency">The currency of the amount.</param>
     /// <returns>The JSON body.</returns>
-    public static string HostedPage(AuthorizeNetCredentials credentials, PaymentInstruction instruction, AuthorizeNetCurrency currency)
+    public static string HostedPage(
+        AuthorizeNetCredentials credentials, PaymentInstruction instruction, AuthorizeNetCurrency currency)
     {
         var order = new JsonObject { ["invoiceNumber"] = instruction.OrderNumber };
         if (!string.IsNullOrWhiteSpace(instruction.Description))
         {
             var description = instruction.Description.Trim();
-            order["description"] = description.Length > MaxDescriptionLength ? description[..MaxDescriptionLength] : description;
+            order["description"] = description.Length > MaxDescriptionLength
+                ? description[..MaxDescriptionLength]
+                : description;
         }
 
         var transaction = new JsonObject
@@ -89,7 +100,10 @@ internal static class AuthorizeNetRequests
             HostedPageRequest,
             credentials,
             ("transactionRequest", transaction),
-            ("hostedPaymentSettings", new JsonObject { ["setting"] = new JsonArray(Setting("hostedPaymentReturnOptions", returnOptions)) }));
+            ("hostedPaymentSettings", new JsonObject
+            {
+                ["setting"] = new JsonArray(Setting("hostedPaymentReturnOptions", returnOptions)),
+            }));
     }
 
     /// <summary>Builds the request that reads one transaction.</summary>
@@ -141,7 +155,8 @@ internal static class AuthorizeNetRequests
     }
 
     /// <summary>
-    /// Builds the refund request: the settled transaction, the last four digits of its card with a masked expiration date,
+    /// Builds the refund request: the settled transaction, the last four digits of its card with a masked expiration
+    /// date,
     /// and the refund's own invoice number, under which a retry finds it.
     /// </summary>
     /// <param name="credentials">The credentials of the environment.</param>
@@ -166,7 +181,11 @@ internal static class AuthorizeNetRequests
             ["currencyCode"] = currency.Alpha,
             ["payment"] = new JsonObject
             {
-                ["creditCard"] = new JsonObject { ["cardNumber"] = cardLastFour, ["expirationDate"] = MaskedExpirationDate },
+                ["creditCard"] = new JsonObject
+                {
+                    ["cardNumber"] = cardLastFour,
+                    ["expirationDate"] = MaskedExpirationDate,
+                },
             },
             ["refTransId"] = transactionId,
             ["order"] = new JsonObject { ["invoiceNumber"] = refundReference },
@@ -174,16 +193,22 @@ internal static class AuthorizeNetRequests
         return Request(CreateTransactionRequest, credentials, ("transactionRequest", transaction));
     }
 
-    /// <summary>Wraps the members of a request under its name, after the authentication block every request starts with.</summary>
+    /// <summary>Wraps the members of a request under its name, after the authentication block every request starts
+    /// with.</summary>
     /// <param name="name">The name of the request.</param>
     /// <param name="credentials">The credentials of the environment.</param>
     /// <param name="members">The remaining members, in schema order.</param>
     /// <returns>The JSON body.</returns>
-    private static string Request(string name, AuthorizeNetCredentials credentials, params (string Name, JsonNode? Value)[] members)
+    private static string Request(
+        string name, AuthorizeNetCredentials credentials, params (string Name, JsonNode? Value)[] members)
     {
         var body = new JsonObject
         {
-            ["merchantAuthentication"] = new JsonObject { ["name"] = credentials.LoginId, ["transactionKey"] = credentials.TransactionKey },
+            ["merchantAuthentication"] = new JsonObject
+            {
+                ["name"] = credentials.LoginId,
+                ["transactionKey"] = credentials.TransactionKey,
+            },
         };
         foreach (var (memberName, value) in members)
         {
@@ -193,7 +218,8 @@ internal static class AuthorizeNetRequests
         return new JsonObject { [name] = body }.ToJsonString();
     }
 
-    /// <summary>Builds one entry of the <c>hostedPaymentSettings</c> list; Authorize.Net takes the value as JSON written inside a string.</summary>
+    /// <summary>Builds one entry of the <c>hostedPaymentSettings</c> list; Authorize.Net takes the value as JSON
+    /// written inside a string.</summary>
     /// <param name="name">The setting name.</param>
     /// <param name="value">The setting value.</param>
     /// <returns>The entry.</returns>

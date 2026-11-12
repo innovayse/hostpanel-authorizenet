@@ -3,24 +3,30 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.Interfaces;
 
-/// <summary>The calls this plugin makes to Authorize.Net. The application layer depends on this port, never on the HTTP client behind it.</summary>
+/// <summary>The calls this plugin makes to Authorize.Net. The application layer depends on this port, never on the HTTP
+/// client behind it.</summary>
 internal interface IAuthorizeNetApi
 {
-    /// <summary>Asks for the form token of the Accept Hosted payment page (<c>getHostedPaymentPageRequest</c>).</summary>
-    /// <param name="instruction">The payment to start; its order number becomes the invoice number of the transaction the payer makes.</param>
+    /// <summary>Asks for the form token of the Accept Hosted payment page
+    /// (<c>getHostedPaymentPageRequest</c>).</summary>
+    /// <param name="instruction">The payment to start; its order number becomes the invoice number of the transaction
+    /// the payer makes.</param>
     /// <param name="currency">The currency to charge in.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The form token, which is valid for fifteen minutes.</returns>
-    Task<string> CreateHostedPageTokenAsync(PaymentInstruction instruction, AuthorizeNetCurrency currency, CancellationToken ct);
+    Task<string> CreateHostedPageTokenAsync(
+        PaymentInstruction instruction, AuthorizeNetCurrency currency, CancellationToken ct);
 
     /// <summary>
-    /// Finds the transactions made under an invoice number, among the unsettled ones and the batches settled in the last
+    /// Finds the transactions made under an invoice number, among the unsettled ones and the batches settled in the
+    /// last
     /// thirty days. Authorize.Net has no search by invoice number, so the lists are read page by page.
     /// </summary>
     /// <param name="invoiceNumber">The invoice number to look for.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Every transaction found under the invoice number; empty when there is none.</returns>
-    Task<IReadOnlyList<AuthorizeNetTransactionSummary>> FindTransactionsAsync(string invoiceNumber, CancellationToken ct);
+    Task<IReadOnlyList<AuthorizeNetTransactionSummary>> FindTransactionsAsync(
+        string invoiceNumber, CancellationToken ct);
 
     /// <summary>Reads one transaction (<c>getTransactionDetailsRequest</c>).</summary>
     /// <param name="transactionId">The transaction id Authorize.Net assigned.</param>
@@ -37,5 +43,10 @@ internal interface IAuthorizeNetApi
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The transaction id of the refund.</returns>
     Task<string> RefundAsync(
-        string transactionId, string cardLastFour, AuthorizeNetCurrency currency, long amountMinor, string refundReference, CancellationToken ct);
+        string transactionId,
+        string cardLastFour,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string refundReference,
+        CancellationToken ct);
 }

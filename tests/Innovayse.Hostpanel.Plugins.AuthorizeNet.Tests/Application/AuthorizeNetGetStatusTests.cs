@@ -1,5 +1,6 @@
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
@@ -7,7 +8,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Application;
 
-/// <summary>Reading a payment's state: paid only on a captured transaction that checks out, and nothing guessed about a payment nobody has paid.</summary>
+/// <summary>Reading a payment's state: paid only on a captured transaction that checks out, and nothing guessed about a
+/// payment nobody has paid.</summary>
 public sealed class AuthorizeNetGetStatusTests
 {
     /// <summary>The key the plugin keeps the captured transaction of the sample payment under.</summary>
@@ -18,11 +20,13 @@ public sealed class AuthorizeNetGetStatusTests
     /// <param name="lines">The lines of the unsettled list.</param>
     private static void Unsettled(GatewayHarness harness, params string[] lines)
     {
-        harness.Handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(lines.Length, lines));
+        harness.Handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(lines.Length, lines));
         harness.Handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList());
     }
 
-    /// <summary>Asks the gateway about the sample payment, with a captured transaction listed and the given details answered.</summary>
+    /// <summary>Asks the gateway about the sample payment, with a captured transaction listed and the given details
+    /// answered.</summary>
     /// <param name="details">The answer to the details request.</param>
     /// <returns>The harness and the status.</returns>
     private static async Task<(GatewayHarness Harness, GatewayPaymentStatus Status)> AskWithDetailsAsync(string details)
@@ -36,7 +40,8 @@ public sealed class AuthorizeNetGetStatusTests
         return (harness, status);
     }
 
-    /// <summary>Asserts the captured transaction did not check out: the payment stays pending, a warning is written and nothing is kept.</summary>
+    /// <summary>Asserts the captured transaction did not check out: the payment stays pending, a warning is written and
+    /// nothing is kept.</summary>
     /// <param name="details">The answer to the details request.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     private static async Task AssertNotCreditedAsync(string details)
@@ -48,7 +53,8 @@ public sealed class AuthorizeNetGetStatusTests
         Assert.Null(status.AmountMinor);
         Assert.Contains(
             harness.Logger.Entries,
-            e => e.Level == LogLevel.Warning && e.Message.Contains(AuthorizeNetSamples.Reference, StringComparison.Ordinal));
+            e => e.Level == LogLevel.Warning && e.Message.Contains(AuthorizeNetSamples.Reference,
+                StringComparison.Ordinal));
         Assert.Equal(0, harness.Store.Writes);
     }
 
@@ -67,7 +73,8 @@ public sealed class AuthorizeNetGetStatusTests
         Assert.Equal(0, harness.Handler.Count(AuthorizeNetRequests.TransactionDetailsRequest));
     }
 
-    /// <summary>A captured transaction is paid, with its id, the exact amount in minor units and the numeric currency, and the plugin keeps it.</summary>
+    /// <summary>A captured transaction is paid, with its id, the exact amount in minor units and the numeric currency,
+    /// and the plugin keeps it.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetStatusAsync_IsPaidForACapturedTransaction()
@@ -80,7 +87,8 @@ public sealed class AuthorizeNetGetStatusTests
         Assert.Equal("840", status.Currency);
         Assert.Equal("capturedPendingSettlement", status.RawStatus);
         Assert.Equal(AuthorizeNetSamples.TransactionId, harness.Store.Values[LedgerKey]);
-        using var content = harness.Handler.Requests.Single(r => r.Root == AuthorizeNetRequests.TransactionDetailsRequest).Content();
+        using var content = harness.Handler.Requests.Single(
+            r => r.Root == AuthorizeNetRequests.TransactionDetailsRequest).Content();
         Assert.Equal(AuthorizeNetSamples.TransactionId, content.RootElement.GetProperty("transId").GetString());
     }
 
@@ -89,13 +97,15 @@ public sealed class AuthorizeNetGetStatusTests
     [Fact]
     public async Task GetStatusAsync_ReadsAnAmountWrittenAsANumber()
     {
-        var (_, status) = await AskWithDetailsAsync(AuthorizeNetSamples.Details("settledSuccessfully", amount: "10.50"));
+        var (_, status) = await AskWithDetailsAsync(
+            AuthorizeNetSamples.Details("settledSuccessfully", amount: "10.50"));
 
         Assert.Equal(GatewayPaymentState.Paid, status.State);
         Assert.Equal(1050, status.AmountMinor);
     }
 
-    /// <summary>Once a payment is known to be paid its transaction is read from the store, and the lists are not read again.</summary>
+    /// <summary>Once a payment is known to be paid its transaction is read from the store, and the lists are not read
+    /// again.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetStatusAsync_UsesTheKeptTransactionTheSecondTime()
@@ -126,7 +136,8 @@ public sealed class AuthorizeNetGetStatusTests
         Assert.Equal(1, harness.Handler.Count(AuthorizeNetRequests.UnsettledListRequest));
     }
 
-    /// <summary>A payment that settled is found in the batch lists when the unsettled list no longer holds it.</summary>
+    /// <summary>A payment that settled is found in the batch lists when the unsettled list no longer holds
+    /// it.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetStatusAsync_FindsASettledPaymentInItsBatch()
@@ -136,17 +147,21 @@ public sealed class AuthorizeNetGetStatusTests
         harness.Handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList("777"));
         harness.Handler.Reply(
             AuthorizeNetRequests.BatchTransactionsRequest,
-            AuthorizeNetSamples.TransactionList(2, AuthorizeNetSamples.Line("settledSuccessfully", "OTHER-1", "5"), AuthorizeNetSamples.Line("settledSuccessfully")));
-        harness.Handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest, AuthorizeNetSamples.Details("settledSuccessfully"));
+            AuthorizeNetSamples.TransactionList(2, AuthorizeNetSamples.Line("settledSuccessfully", "OTHER-1", "5"),
+                AuthorizeNetSamples.Line("settledSuccessfully")));
+        harness.Handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest,
+            AuthorizeNetSamples.Details("settledSuccessfully"));
 
         var status = await harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
 
         Assert.Equal(GatewayPaymentState.Paid, status.State);
-        using var content = harness.Handler.Requests.Single(r => r.Root == AuthorizeNetRequests.BatchTransactionsRequest).Content();
+        using var content = harness.Handler.Requests.Single(
+            r => r.Root == AuthorizeNetRequests.BatchTransactionsRequest).Content();
         Assert.Equal("777", content.RootElement.GetProperty("batchId").GetString());
     }
 
-    /// <summary>When every attempt was refused the payment is declined, and nothing is read in detail or kept.</summary>
+    /// <summary>When every attempt was refused the payment is declined, and nothing is read in detail or
+    /// kept.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetStatusAsync_IsDeclinedWhenEveryAttemptWasRefused()
@@ -189,7 +204,8 @@ public sealed class AuthorizeNetGetStatusTests
         Assert.Equal(GatewayPaymentState.Pending, status.State);
     }
 
-    /// <summary>Two captured transactions under one reference cannot be told apart, so the question is raised and not answered.</summary>
+    /// <summary>Two captured transactions under one reference cannot be told apart, so the question is raised and not
+    /// answered.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetStatusAsync_RaisesTwoCapturedTransactions()
@@ -200,7 +216,8 @@ public sealed class AuthorizeNetGetStatusTests
             AuthorizeNetSamples.Line("capturedPendingSettlement"),
             AuthorizeNetSamples.Line("capturedPendingSettlement", id: "2149186961"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
     }
 
     /// <summary>The answer for another invoice number is not credited.</summary>
@@ -219,7 +236,8 @@ public sealed class AuthorizeNetGetStatusTests
         await AssertNotCreditedAsync(AuthorizeNetSamples.Details("settledSuccessfully", id: "999"));
     }
 
-    /// <summary>An amount that is missing, zero, has too many decimals or is not a number is not credited, and is never rounded.</summary>
+    /// <summary>An amount that is missing, zero, has too many decimals or is not a number is not credited, and is never
+    /// rounded.</summary>
     /// <param name="amount">The JSON text of the amount member; <see langword="null"/> leaves the amount out.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
@@ -257,7 +275,8 @@ public sealed class AuthorizeNetGetStatusTests
         var harness = new GatewayHarness();
         harness.Handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.Error("E00007"));
 
-        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
+            () => harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
 
         Assert.Equal("E00007", ex.Code);
     }
@@ -273,7 +292,8 @@ public sealed class AuthorizeNetGetStatusTests
     {
         var harness = new GatewayHarness();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => harness.Gateway.GetStatusAsync(gatewayOrderId, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => harness.Gateway.GetStatusAsync(gatewayOrderId, CancellationToken.None));
 
         Assert.Empty(harness.Handler.Requests);
     }

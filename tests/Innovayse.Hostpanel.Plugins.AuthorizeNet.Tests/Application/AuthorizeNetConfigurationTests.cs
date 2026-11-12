@@ -5,11 +5,13 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Application;
 
-/// <summary>The settings: the mode and the credentials of each environment fail closed, and the currency is read once.</summary>
+/// <summary>The settings: the mode and the credentials of each environment fail closed, and the currency is read
+/// once.</summary>
 public sealed class AuthorizeNetConfigurationTests
 {
     /// <summary>A payment instruction the host would send.</summary>
-    private static readonly PaymentInstruction Instruction = new(AuthorizeNetSamples.Reference, 1050, "https://shop.example.test/back", null, null);
+    private static readonly PaymentInstruction Instruction = new(AuthorizeNetSamples.Reference, 1050,
+        "https://shop.example.test/back", null, null);
 
     /// <summary>Builds a harness with one setting replaced.</summary>
     /// <param name="key">The setting key.</param>
@@ -34,7 +36,8 @@ public sealed class AuthorizeNetConfigurationTests
     {
         var harness = With(AuthorizeNetConfigKeys.Mode, mode);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
         Assert.Contains(AuthorizeNetConfigKeys.Mode, ex.Message, StringComparison.Ordinal);
         Assert.Empty(harness.Handler.Requests);
@@ -53,7 +56,8 @@ public sealed class AuthorizeNetConfigurationTests
         Assert.Equal("api.authorize.net", Assert.Single(harness.Handler.Requests).Host);
     }
 
-    /// <summary>A missing credential of the active mode is refused naming the setting, and no credential of the other mode stands in for it.</summary>
+    /// <summary>A missing credential of the active mode is refused naming the setting, and no credential of the other
+    /// mode stands in for it.</summary>
     /// <param name="mode">The active mode.</param>
     /// <param name="missing">The setting that is left out.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
@@ -64,9 +68,11 @@ public sealed class AuthorizeNetConfigurationTests
     [InlineData("production", AuthorizeNetConfigKeys.ProductionTransactionKey)]
     public async Task Credentials_OfTheActiveModeAreRequired(string mode, string missing)
     {
-        var harness = new GatewayHarness(new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Mode] = mode, [missing] = " " });
+        var harness = new GatewayHarness(
+            new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Mode] = mode, [missing] = " " });
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
         Assert.Contains(missing, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.SandboxKey, ex.Message, StringComparison.Ordinal);
@@ -85,10 +91,12 @@ public sealed class AuthorizeNetConfigurationTests
         await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
 
         using var content = Assert.Single(harness.Handler.Requests).Content();
-        Assert.Equal(GatewayHarness.SandboxLoginId, content.RootElement.GetProperty("merchantAuthentication").GetProperty("name").GetString());
+        Assert.Equal(GatewayHarness.SandboxLoginId,
+            content.RootElement.GetProperty("merchantAuthentication").GetProperty("name").GetString());
     }
 
-    /// <summary>The currency is the one configured, as the host's numeric code, and US dollars while none is set.</summary>
+    /// <summary>The currency is the one configured, as the host's numeric code, and US dollars while none is
+    /// set.</summary>
     /// <param name="setting">The currency setting.</param>
     /// <param name="numeric">The numeric code the host must see.</param>
     [Theory]

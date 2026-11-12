@@ -47,18 +47,21 @@ public sealed class AuthorizeNetMatchesTests
     [Fact]
     public void Choose_CountsTheSameTransactionOnce()
     {
-        var match = AuthorizeNetMatches.Choose([Line("12", "capturedPendingSettlement"), Line("12", "settledSuccessfully")], Reference);
+        var match = AuthorizeNetMatches.Choose(
+            [Line("12", "capturedPendingSettlement"), Line("12", "settledSuccessfully")], Reference);
 
         Assert.Equal(AuthorizeNetStatusKind.Paid, match.Kind);
         Assert.Equal("12", match.TransactionId);
     }
 
-    /// <summary>Two different captured transactions under one reference cannot be told apart, so they are raised.</summary>
+    /// <summary>Two different captured transactions under one reference cannot be told apart, so they are
+    /// raised.</summary>
     [Fact]
     public void Choose_RaisesTwoCapturedTransactions()
     {
         Assert.Throws<InvalidOperationException>(
-            () => AuthorizeNetMatches.Choose([Line("12", "settledSuccessfully"), Line("13", "settledSuccessfully")], Reference));
+            () => AuthorizeNetMatches.Choose([Line("12", "settledSuccessfully"), Line("13", "settledSuccessfully")],
+                Reference));
     }
 
     /// <summary>A captured transaction without a usable id is raised, not skipped.</summary>
@@ -70,7 +73,8 @@ public sealed class AuthorizeNetMatchesTests
     [InlineData("abc")]
     public void Choose_RaisesACapturedTransactionWithoutAUsableId(string? id)
     {
-        Assert.Throws<InvalidOperationException>(() => AuthorizeNetMatches.Choose([Line(id, "settledSuccessfully")], Reference));
+        Assert.Throws<InvalidOperationException>(
+            () => AuthorizeNetMatches.Choose([Line(id, "settledSuccessfully")], Reference));
     }
 
     /// <summary>When every attempt was refused the payment is declined.</summary>
@@ -98,7 +102,8 @@ public sealed class AuthorizeNetMatchesTests
     public void Choose_IgnoresRefundsAndOtherInvoiceNumbers()
     {
         var match = AuthorizeNetMatches.Choose(
-            [Line("21", "refundSettledSuccessfully"), Line("22", "settledSuccessfully", "INV9-9"), Line("23", "settledSuccessfully", null)],
+            [Line("21", "refundSettledSuccessfully"), Line("22", "settledSuccessfully", "INV9-9"),
+                Line("23", "settledSuccessfully", null)],
             Reference);
 
         Assert.Equal(AuthorizeNetStatusKind.Pending, match.Kind);

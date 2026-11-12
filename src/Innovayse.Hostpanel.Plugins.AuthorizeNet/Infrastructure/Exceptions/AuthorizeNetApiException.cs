@@ -18,13 +18,16 @@ public sealed class AuthorizeNetApiException : Exception
     /// <param name="code">
     /// Authorize.Net's message code, for example <c>E00007</c>, or <see langword="null"/> when there is none.
     /// </param>
+    /// <param name="refusal">What the documented code of a refusal means, or <see langword="null"/>.</param>
     public AuthorizeNetApiException(
         string operation,
         AuthorizeNetFailureKind kind,
         HttpStatusCode? httpStatus = null,
-        string? code = null)
+        string? code = null,
+        AuthorizeNetRefusal? refusal = null)
         : base(BuildMessage(operation, kind, httpStatus, code))
     {
+        Refusal = refusal;
         Kind = kind;
         HttpStatus = httpStatus;
         Code = code;
@@ -35,6 +38,9 @@ public sealed class AuthorizeNetApiException : Exception
 
     /// <summary>Gets the HTTP status, or <see langword="null"/> when the failure produced none.</summary>
     public HttpStatusCode? HttpStatus { get; }
+
+    /// <summary>Gets what the documented code of a refusal means, or <see langword="null"/>.</summary>
+    public AuthorizeNetRefusal? Refusal { get; }
 
     /// <summary>Gets Authorize.Net's message code, or <see langword="null"/>.</summary>
     public string? Code { get; }

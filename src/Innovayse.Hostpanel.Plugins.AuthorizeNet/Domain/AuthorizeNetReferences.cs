@@ -4,7 +4,8 @@ using System.Text;
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
 /// <summary>
-/// The identifiers this plugin sends to and reads from Authorize.Net: the payment reference (the host's order number, kept
+/// The identifiers this plugin sends to and reads from Authorize.Net: the payment reference (the host's order number,
+/// kept
 /// by Authorize.Net as the invoice number), the transaction id Authorize.Net assigns, and the reference of a refund.
 /// </summary>
 internal static class AuthorizeNetReferences
@@ -18,11 +19,13 @@ internal static class AuthorizeNetReferences
     /// <summary>The first character of a refund reference, which marks it as the reference of a refund.</summary>
     private const char RefundPrefix = 'R';
 
-    /// <summary>How many hexadecimal digits of the digest follow the refund prefix; prefix and digits fill the invoice number.</summary>
+    /// <summary>How many hexadecimal digits of the digest follow the refund prefix; prefix and digits fill the invoice
+    /// number.</summary>
     private const int RefundDigestLength = MaxReferenceLength - 1;
 
     /// <summary>
-    /// Tells whether a text can be the reference of a payment: one to twenty letters, digits, dots, hyphens or underscores.
+    /// Tells whether a text can be the reference of a payment: one to twenty letters, digits, dots, hyphens or
+    /// underscores.
     /// That is also what the plugin store accepts in a key, so a reference can never reach it in another form.
     /// </summary>
     /// <param name="reference">The text to check; may be <see langword="null"/>.</param>
@@ -46,9 +49,12 @@ internal static class AuthorizeNetReferences
     }
 
     /// <summary>
-    /// Builds the reference a refund is stored under at Authorize.Net, from the host's stable refund id. Authorize.Net has no
-    /// idempotency key, so the plugin stamps the refund with this invoice number and looks it up before it sends a refund
-    /// again. The invoice number holds twenty characters and the refund id up to sixty-four, so the id is digested whole.
+    /// Builds the reference a refund is stored under at Authorize.Net, from the host's stable refund id. Authorize.Net
+    /// has no
+    /// idempotency key, so the plugin stamps the refund with this invoice number and looks it up before it sends a
+    /// refund
+    /// again. The invoice number holds twenty characters and the refund id up to sixty-four, so the id is digested
+    /// whole.
     /// </summary>
     /// <param name="refundId">The host's refund id, opaque ASCII of at most 64 characters.</param>
     /// <returns>The reference: the prefix and nineteen hexadecimal digits of the SHA-256 digest of the id.</returns>

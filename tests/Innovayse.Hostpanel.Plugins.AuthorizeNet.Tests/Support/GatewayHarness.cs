@@ -38,7 +38,8 @@ internal sealed class GatewayHarness
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        Gateway = new AuthorizeNetPaymentGateway(configuration, Logger, new HttpClient(Handler), Store, new FixedTimeProvider());
+        Gateway = new AuthorizeNetPaymentGateway(configuration, Logger, new HttpClient(Handler), Store,
+            new FixedTimeProvider());
     }
 
     /// <summary>Gets the fake Authorize.Net the gateway talks to.</summary>

@@ -2,7 +2,8 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Domain;
 
-/// <summary>The currencies Authorize.Net charges in and the exact conversion between minor units and decimal text.</summary>
+/// <summary>The currencies Authorize.Net charges in and the exact conversion between minor units and decimal
+/// text.</summary>
 public sealed class AuthorizeNetCurrenciesTests
 {
     /// <summary>The one currency the conversion tests run in.</summary>
@@ -60,7 +61,8 @@ public sealed class AuthorizeNetCurrenciesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => AuthorizeNetCurrencies.ToValueText(minor, Dollar));
     }
 
-    /// <summary>Text with at most two decimals reads back to the exact minor units, including the largest amount a long holds.</summary>
+    /// <summary>Text with at most two decimals reads back to the exact minor units, including the largest amount a long
+    /// holds.</summary>
     /// <param name="text">The text as Authorize.Net writes it.</param>
     /// <param name="minor">The minor units it must read as.</param>
     [Theory]
@@ -74,7 +76,8 @@ public sealed class AuthorizeNetCurrenciesTests
         Assert.Equal(minor, AuthorizeNetCurrencies.ToMinor(text, Dollar));
     }
 
-    /// <summary>Anything that is not an exact, positive amount in the currency reads as nothing: it is never rounded and never overflows.</summary>
+    /// <summary>Anything that is not an exact, positive amount in the currency reads as nothing: it is never rounded
+    /// and never overflows.</summary>
     /// <param name="text">The text as Authorize.Net might write it.</param>
     [Theory]
     [InlineData(null)]

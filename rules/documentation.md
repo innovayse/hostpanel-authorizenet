@@ -28,9 +28,12 @@ documentation. Say what the value is for, its units, its vocabulary (`"sandbox"`
 what null means.
 
 ```csharp
-/// <summary>Reads the <c>mode</c> setting; an empty one means the sandbox, so a half-configured plugin moves no real money.</summary>
+/// <summary>Reads the <c>mode</c> setting; an empty one means the sandbox, so a half-configured plugin moves
+/// no real money.</summary>
 /// <returns>The mode.</returns>
-/// <exception cref="InvalidOperationException">The setting holds something other than <c>sandbox</c> or <c>live</c>.</exception>
+/// <exception cref="InvalidOperationException">
+/// The setting holds something other than <c>sandbox</c> or <c>live</c>.
+/// </exception>
 private Mode ConfiguredMode()
 {
     // ...

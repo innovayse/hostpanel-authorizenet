@@ -13,7 +13,8 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests;
 /// <summary>The shipped <c>plugin.json</c>: it must read as the SDK's manifest and agree with the code.</summary>
 public sealed class PluginManifestTests
 {
-    /// <summary>Reads the manifest the way the SDK types describe it: camelCase names, enum names in any case.</summary>
+    /// <summary>Reads the manifest the way the SDK types describe it: camelCase names, enum names in any
+    /// case.</summary>
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
@@ -24,10 +25,12 @@ public sealed class PluginManifestTests
     private static PluginManifest Load()
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "plugin.json"));
-        return JsonSerializer.Deserialize<PluginManifest>(text, Options) ?? throw new InvalidOperationException("The manifest is empty.");
+        return JsonSerializer.Deserialize<PluginManifest>(text, Options) ?? throw new InvalidOperationException(
+            "The manifest is empty.");
     }
 
-    /// <summary>The manifest declares version 2, a payment plugin, and the id the code reads its settings under.</summary>
+    /// <summary>The manifest declares version 2, a payment plugin, and the id the code reads its settings
+    /// under.</summary>
     [Fact]
     public void Manifest_DeclaresAV2PaymentPlugin()
     {
@@ -43,7 +46,8 @@ public sealed class PluginManifestTests
 
     /// <summary>
     /// The manifest declares no routes, no capabilities and no external origins, and the gateway implements no endpoint
-    /// interface: the SDK gives a callback no way to settle a payment, so settlement is the host's polling of the status.
+    /// interface: the SDK gives a callback no way to settle a payment, so settlement is the host's polling of the
+    /// status.
     /// </summary>
     [Fact]
     public void Manifest_DeclaresNoRoutesNoCapabilitiesAndNoOrigins()
@@ -62,7 +66,8 @@ public sealed class PluginManifestTests
     [Fact]
     public void Plugin_IsBuiltAgainstSdkThree()
     {
-        var sdk = typeof(AuthorizeNetPaymentGateway).Assembly.GetReferencedAssemblies().Single(name => name.Name == "Hostpanel.Sdk");
+        var sdk = typeof(AuthorizeNetPaymentGateway).Assembly.GetReferencedAssemblies().Single(
+            name => name.Name == "Hostpanel.Sdk");
 
         Assert.Equal(3, sdk.Version?.Major);
     }
@@ -86,10 +91,12 @@ public sealed class PluginManifestTests
         var assemblyVersion = typeof(AuthorizeNetPaymentGateway).Assembly.GetName().Version;
 
         Assert.NotNull(assemblyVersion);
-        Assert.Equal(Version.Parse(Load().Version), new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build));
+        Assert.Equal(Version.Parse(Load().Version),
+            new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build));
     }
 
-    /// <summary>The settings are typed: the transaction keys are secrets and the mode is a select of sandbox and production, sandbox first.</summary>
+    /// <summary>The settings are typed: the transaction keys are secrets and the mode is a select of sandbox and
+    /// production, sandbox first.</summary>
     [Fact]
     public void Manifest_DeclaresTypedSettings()
     {
@@ -136,7 +143,8 @@ public sealed class PluginManifestTests
         Assert.Equal(read, declared);
     }
 
-    /// <summary>Every currency the select offers is one the code can convert, none is offered twice, and the default is one of them.</summary>
+    /// <summary>Every currency the select offers is one the code can convert, none is offered twice, and the default is
+    /// one of them.</summary>
     [Fact]
     public void Manifest_OffersOnlyCurrenciesTheCodeCanConvert()
     {
@@ -170,7 +178,8 @@ public sealed class PluginManifestTests
             Assert.Equal(
                 locales["en"].Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray(),
                 texts.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
-            Assert.All(texts.Values, text => Assert.False(string.IsNullOrWhiteSpace(text), $"A text of locale {name} is empty."));
+            Assert.All(texts.Values,
+                text => Assert.False(string.IsNullOrWhiteSpace(text), $"A text of locale {name} is empty."));
         }
     }
 
@@ -195,7 +204,8 @@ public sealed class PluginManifestTests
     [Fact]
     public void Manifest_IconIsAPlainSvgInsideThePackage()
     {
-        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "plugin.json")));
+        using var manifest = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "plugin.json")));
         var icon = manifest.RootElement.GetProperty("icon").GetString();
 
         Assert.Equal("assets/icon.svg", icon);
@@ -205,25 +215,29 @@ public sealed class PluginManifestTests
         Assert.True(File.Exists(path), "The icon named by plugin.json must ship beside the manifest.");
 
         // XDocument.Load refuses a DTD by default, so an entity cannot pull in anything external.
-        var root = System.Xml.Linq.XDocument.Load(path).Root ?? throw new InvalidOperationException("The icon has no root element.");
+        var root = System.Xml.Linq.XDocument.Load(path).Root ?? throw new InvalidOperationException(
+            "The icon has no root element.");
         Assert.Equal("svg", root.Name.LocalName);
         Assert.Equal("http://www.w3.org/2000/svg", root.Name.NamespaceName);
 
-        var forbidden = new[] { "script", "foreignObject", "iframe", "object", "embed", "image", "a", "animate", "set" };
+        var forbidden = new[] { "script", "foreignObject", "iframe", "object", "embed", "image", "a", "animate",
+            "set" };
         foreach (var element in root.DescendantsAndSelf())
         {
             Assert.DoesNotContain(element.Name.LocalName, forbidden);
 
             foreach (var attribute in element.Attributes())
             {
-                Assert.False(attribute.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase), $"Event handler {attribute.Name.LocalName} is not allowed.");
+                Assert.False(attribute.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase),
+                    $"Event handler {attribute.Name.LocalName} is not allowed.");
 
                 if (attribute.Name.LocalName.Equals("href", StringComparison.OrdinalIgnoreCase))
                 {
                     Assert.StartsWith("#", attribute.Value, StringComparison.Ordinal);
                 }
 
-                if (attribute.Name.LocalName != "xmlns" && attribute.Name.NamespaceName != "http://www.w3.org/2000/xmlns/")
+                if (attribute.Name.LocalName != "xmlns"
+                    && attribute.Name.NamespaceName != "http://www.w3.org/2000/xmlns/")
                 {
                     Assert.DoesNotContain("javascript:", attribute.Value, StringComparison.OrdinalIgnoreCase);
                     Assert.DoesNotContain("http:", attribute.Value, StringComparison.OrdinalIgnoreCase);

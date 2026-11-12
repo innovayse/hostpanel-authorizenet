@@ -12,7 +12,8 @@ internal static class AuthorizeNetConfigKeys
     /// <summary>The API login id of the production environment, used in production mode.</summary>
     public const string ProductionLoginId = "production_login_id";
 
-    /// <summary>The transaction key of the production environment, used in production mode; stored encrypted by the host.</summary>
+    /// <summary>The transaction key of the production environment, used in production mode; stored encrypted by the
+    /// host.</summary>
     public const string ProductionTransactionKey = "production_transaction_key";
 
     /// <summary>The mode, <c>sandbox</c> or <c>production</c>.</summary>

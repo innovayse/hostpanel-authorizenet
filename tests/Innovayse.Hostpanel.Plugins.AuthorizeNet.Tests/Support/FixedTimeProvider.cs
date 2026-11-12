@@ -1,6 +1,7 @@
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
-/// <summary>A clock that stands still, so the range of settlement dates the plugin asks for is the same in every run.</summary>
+/// <summary>A clock that stands still, so the range of settlement dates the plugin asks for is the same in every
+/// run.</summary>
 internal sealed class FixedTimeProvider : TimeProvider
 {
     /// <summary>The moment the clock shows.</summary>

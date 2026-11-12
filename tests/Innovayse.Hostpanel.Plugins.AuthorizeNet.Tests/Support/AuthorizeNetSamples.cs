@@ -1,6 +1,7 @@
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
-/// <summary>Synthetic Authorize.Net answers shaped like the JSON API writes them. Nothing in them is a real id, key or payer.</summary>
+/// <summary>Synthetic Authorize.Net answers shaped like the JSON API writes them. Nothing in them is a real id, key or
+/// payer.</summary>
 internal static class AuthorizeNetSamples
 {
     /// <summary>The payment reference every sample uses; it is the invoice number and the gateway order id.</summary>
@@ -12,14 +13,16 @@ internal static class AuthorizeNetSamples
     /// <summary>The transaction id of the sample refund.</summary>
     public const string RefundTransactionId = "2149186999";
 
-    /// <summary>The form token the sample hosted payment page request answers; it holds characters that need percent-encoding.</summary>
+    /// <summary>The form token the sample hosted payment page request answers; it holds characters that need
+    /// percent-encoding.</summary>
     public const string Token = "FCfc6VbK+Gzt/f8g4sI0B1bG35q=";
 
     /// <summary>The free text Authorize.Net puts in a message; no failure of the plugin may repeat it.</summary>
     public const string Detail = "SECRET-DETAIL-TEXT";
 
     /// <summary>The success block every answer carries.</summary>
-    private const string OkMessages = "\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}";
+    private const string OkMessages =
+        "\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}";
 
     /// <summary>Builds the answer to the hosted payment page request.</summary>
     /// <param name="token">The form token, or <see langword="null"/> to leave it out.</param>
@@ -35,15 +38,18 @@ internal static class AuthorizeNetSamples
     /// <returns>The JSON.</returns>
     public static string Error(string code)
     {
-        return "{\"messages\":{\"resultCode\":\"Error\",\"message\":[{\"code\":\"" + code + "\",\"text\":\"" + Detail + "\"}]}}";
+        return "{\"messages\":{\"resultCode\":\"Error\",\"message\":[{\"code\":\"" + code
+            + "\",\"text\":\"" + Detail + "\"}]}}";
     }
 
     /// <summary>Builds the answer to the transaction details request.</summary>
     /// <param name="status">The transaction status word.</param>
-    /// <param name="amount">The amount as the JSON text of the member, so a number or a quoted text; <see langword="null"/> leaves both amounts out.</param>
+    /// <param name="amount">The amount as the JSON text of the member, so a number or a quoted text; <see
+    /// langword="null"/> leaves both amounts out.</param>
     /// <param name="invoiceNumber">The invoice number the transaction was made under.</param>
     /// <param name="id">The transaction id the answer carries.</param>
-    /// <param name="card">The masked card number, or <see langword="null"/> for a payment that was not made by card.</param>
+    /// <param name="card">The masked card number, or <see langword="null"/> for a payment that was not made by
+    /// card.</param>
     /// <returns>The JSON.</returns>
     public static string Details(
         string status,
@@ -53,8 +59,10 @@ internal static class AuthorizeNetSamples
         string? card = "XXXX1111")
     {
         var amounts = amount is null ? string.Empty : ",\"authAmount\":" + amount + ",\"settleAmount\":" + amount;
-        var payment = card is null ? string.Empty : ",\"payment\":{\"creditCard\":{\"cardNumber\":\"" + card + "\",\"expirationDate\":\"XXXX\"}}";
-        return "{\"transaction\":{\"transId\":\"" + id + "\",\"transactionStatus\":\"" + status + "\",\"order\":{\"invoiceNumber\":\""
+        var payment = card is null ? string.Empty
+            : ",\"payment\":{\"creditCard\":{\"cardNumber\":\"" + card + "\",\"expirationDate\":\"XXXX\"}}";
+        return "{\"transaction\":{\"transId\":\"" + id + "\",\"transactionStatus\":\"" + status
+            + "\",\"order\":{\"invoiceNumber\":\""
             + invoiceNumber + "\"}" + amounts + payment + "}," + OkMessages + "}";
     }
 
@@ -66,7 +74,8 @@ internal static class AuthorizeNetSamples
     public static string Line(string status, string? invoiceNumber = Reference, string id = TransactionId)
     {
         var invoice = invoiceNumber is null ? string.Empty : ",\"invoiceNumber\":\"" + invoiceNumber + "\"";
-        return "{\"transId\":\"" + id + "\",\"transactionStatus\":\"" + status + "\"" + invoice + ",\"settleAmount\":10.5}";
+        return "{\"transId\":\"" + id + "\",\"transactionStatus\":\"" + status + "\"" + invoice
+            + ",\"settleAmount\":10.5}";
     }
 
     /// <summary>Builds the answer to a transaction list request.</summary>
@@ -87,7 +96,8 @@ internal static class AuthorizeNetSamples
     {
         var batches = ids.Length == 0
             ? string.Empty
-            : "\"batchList\":[" + string.Join(",", ids.Select(id => "{\"batchId\":\"" + id + "\",\"settlementState\":\"settledSuccessfully\"}")) + "],";
+            : "\"batchList\":[" + string.Join(",",
+                ids.Select(id => "{\"batchId\":\"" + id + "\",\"settlementState\":\"settledSuccessfully\"}")) + "],";
         return "{" + batches + OkMessages + "}";
     }
 
@@ -105,7 +115,8 @@ internal static class AuthorizeNetSamples
     /// <returns>The JSON.</returns>
     public static string RefundRefused(string errorCode)
     {
-        return "{\"transactionResponse\":{\"responseCode\":\"3\",\"transId\":\"0\",\"errors\":[{\"errorCode\":\"" + errorCode
+        return "{\"transactionResponse\":{\"responseCode\":\"3\",\"transId\":\"0\","
+            + "\"errors\":[{\"errorCode\":\"" + errorCode
             + "\",\"errorText\":\"" + Detail + "\"}]}," + OkMessages + "}";
     }
 }

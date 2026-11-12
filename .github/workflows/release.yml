@@ -14,10 +14,11 @@ name: Release
 # Environment "release" needs:
 #   secret   PLUGIN_SIGNING_KEY         base64 of the 32-byte Ed25519 private key (the file `keygen` writes)
 #   secret   PLUGIN_SIGNING_KEY_ID      the key id operators trust in PluginSigning:OperatorKeys
-#   secret   HOSTPANEL_PLUGINS_API_KEY  an upload-only organization API key (prefix hpk_) of the official publisher, made
-#                                       in the marketplace publisher dashboard. Keep it in the "release" environment,
-#                                       not a repository secret, so only approved, tag-triggered jobs can read it. It
-#                                       is read from the environment only and is never printed.
+#   secret   HOSTPANEL_PLUGINS_API_KEY  an upload-only organization API key (prefix hpk_) of the official publisher,
+#                                       made in the marketplace publisher dashboard. Keep it in the "release"
+#                                       environment, not a repository secret, so only approved, tag-triggered
+#                                       jobs can read it. It is read from the environment only and is never
+#                                       printed.
 # Variables:
 #   HOSTPANEL_SIGNER_REF        (repository) full commit SHA of innovayse/hostpanel to build the PluginSigner tool
 #                               from. Pin a commit, never a branch, so the tool that touches the key cannot change
@@ -125,7 +126,8 @@ jobs:
         run: |
           set -eu
           tag="${TAG_NAME#v}"
-          project=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$PROJECT_DIR/Innovayse.Hostpanel.Plugins.AuthorizeNet.csproj" | head -n 1)
+          project=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' \
+            "$PROJECT_DIR/Innovayse.Hostpanel.Plugins.AuthorizeNet.csproj" | head -n 1)
           manifest=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PROJECT_DIR/plugin.json" | head -n 1)
           echo "tag=$tag project=$project manifest=$manifest"
           if [ "$tag" != "$project" ] || [ "$tag" != "$manifest" ]; then
@@ -142,10 +144,15 @@ jobs:
         run: |
           set -eu
           version="${TAG_NAME#v}"
-          notes="$(awk -v heading="## [$version]" 'index($0, heading) == 1 { found = 1; next } found && /^## / { exit } found { print }' CHANGELOG.md)"
+          notes="$(awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md)"
           size="$(printf '%s' "$notes" | tr -d '[:space:]' | wc -c)"
           if [ "$size" -lt 10 ]; then
-            echo "::error::CHANGELOG.md has no section '## [$version]' with at least 10 characters of notes. Write it before tagging."
+            echo "::error::CHANGELOG.md has no section '## [$version]' with at least 10 characters of notes." \
+              "Write it before tagging."
             exit 1
           fi
 
@@ -160,7 +167,7 @@ jobs:
 
       # The plugin is built and staged here, in the job that has no secret, so no code of the plugin ever runs in a
       # job that holds the signing key. The release job only signs what this job produced.
-      - name: Stage the package folder (the assembly, the manifest, the changelog, the icon and the screenshots, nothing else)
+      - name: Stage the package folder (the assembly, the manifest, the changelog, the icon, the screenshots)
         run: |
           set -eu
           mkdir -p "dist/$PLUGIN_ID"
@@ -173,7 +180,8 @@ jobs:
           cp screenshots/*.webp "dist/$PLUGIN_ID/screenshots/"
           count=$(find "dist/$PLUGIN_ID" -type f | wc -l)
           if [ "$count" -ne "$((4 + $(ls screenshots/*.webp | wc -l)))" ]; then
-            echo "Expected the assembly, the manifest, the changelog, the icon and the screenshots only, found $count files."
+            echo "Expected the assembly, the manifest, the changelog, the icon and the screenshots only," \
+              "found $count files."
             exit 1
           fi
 
@@ -206,7 +214,8 @@ jobs:
         run: |
           set -eu
           if ! printf '%s' "$SIGNER_REF" | grep -Eq '^[0-9a-f]{40}$'; then
-            echo "Set the HOSTPANEL_SIGNER_REF repository variable to a full 40 character commit SHA of innovayse/hostpanel."
+            echo "Set the HOSTPANEL_SIGNER_REF repository variable to a full 40 character commit SHA" \
+              "of innovayse/hostpanel."
             exit 1
           fi
 
@@ -219,13 +228,16 @@ jobs:
         run: |
           set -eu
           if [ -z "$HOSTPANEL_PLUGINS_API_KEY" ]; then
-            echo "::error::Set the HOSTPANEL_PLUGINS_API_KEY secret in the release environment (an upload-only marketplace publisher key)."
+            echo "::error::Set the HOSTPANEL_PLUGINS_API_KEY secret in the release environment" \
+              "(an upload-only marketplace publisher key)."
             exit 1
           fi
           # A bash match, not grep: grep tests line by line and would pass a value whose first line is valid.
           url_pattern='^https://[a-z0-9.-]+\.innovayse\.com$'
           if ! [[ "$HOSTPANEL_PLUGINS_API_URL" =~ $url_pattern ]]; then
-            echo "::error::Set the HOSTPANEL_PLUGINS_API_URL variable (organization or repository level) to the https origin of the marketplace API: an innovayse.com subdomain, without a path, port or user info."
+            echo "::error::Set the HOSTPANEL_PLUGINS_API_URL variable (organization or repository level)" \
+              "to the https origin of the marketplace API: an innovayse.com subdomain," \
+              "without a path, port or user info."
             exit 1
           fi
 
@@ -253,7 +265,9 @@ jobs:
 
       - name: Build the signing tool
         # No secret is in this step's environment: the tool is built before the key is ever written.
-        run: dotnet build .hostpanel/backend/tools/Innovayse.Hostpanel.PluginSigner -c Release -p:InnovayseSso=false -o signer
+        run: >-
+          dotnet build .hostpanel/backend/tools/Innovayse.Hostpanel.PluginSigner
+          -c Release -p:InnovayseSso=false -o signer
 
       - name: Sign the package folder
         # The only step that sees the key. It is not set at job level, so no other step can read it.
@@ -289,7 +303,8 @@ jobs:
           mkdir -p artifacts
           zip_name="${ARCHIVE_PREFIX}-${TAG_NAME#v}.zip"
           (cd "dist/$PLUGIN_ID" && zip -X -r "../../artifacts/$zip_name" .)
-          if unzip -l "artifacts/$zip_name" | grep -q -E 'Hostpanel\.Sdk|Innovayse\.SDK|Polly|Microsoft\.Extensions'; then
+          if unzip -l "artifacts/$zip_name" |
+            grep -q -E 'Hostpanel\.Sdk|Innovayse\.SDK|Polly|Microsoft\.Extensions'; then
             echo "The package carries an assembly the host provides." >&2
             exit 1
           fi
@@ -315,7 +330,8 @@ jobs:
             echo "Signing key id: ${PLUGIN_SIGNING_KEY_ID}"
             echo "Public key (base64): $(cat "$RUNNER_TEMP/public-key.txt")"
             echo
-            echo "Add the public key to PluginSigning:OperatorKeys on the server, then upload the zip on the Plugins page. See CHANGELOG.md for what changed."
+            echo "Add the public key to PluginSigning:OperatorKeys on the server," \
+              "then upload the zip on the Plugins page. See CHANGELOG.md for what changed."
           } > release-notes.txt
           cat release-notes.txt >> "$GITHUB_STEP_SUMMARY"
           gh release create "$TAG_NAME" artifacts/*.zip artifacts/*.sha256 \
@@ -327,9 +343,12 @@ jobs:
   publish:
     name: Upload to the plugin marketplace
     needs: [plan, release]
-    # After the GitHub release, so a failed upload never loses the release. It runs after a successful release job, after
-    # a plan that found the release already there (release is then skipped), and alone on a manual run.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.plan.result == 'success' && (needs.release.result == 'success' || needs.plan.outputs.release_exists == 'true'))) }}
+    # After the GitHub release, so a failed upload never loses the release. It runs after a successful release job,
+    # after a plan that found the release already there (release is then skipped), and alone on a manual run.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch'
+      || (needs.plan.result == 'success' && (needs.release.result == 'success'
+      || needs.plan.outputs.release_exists == 'true'))) }}
     runs-on: ${{ fromJSON(vars.PLUGIN_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     environment: release
@@ -360,7 +379,8 @@ jobs:
           version="${tag#v}"
           archive="${ARCHIVE_PREFIX}-${version}.zip"
           mkdir -p download
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir download --pattern "$archive" --pattern "$archive.sha256"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir download \
+            --pattern "$archive" --pattern "$archive.sha256"
           # The asset must be the one the release holds, byte for byte, and intact.
           (cd download && sha256sum -c "$archive.sha256")
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -373,12 +393,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$HOSTPANEL_PLUGINS_API_KEY" ]; then
-            echo "::error::Set the HOSTPANEL_PLUGINS_API_KEY secret in the release environment; the package was not published."
+            echo "::error::Set the HOSTPANEL_PLUGINS_API_KEY secret in the release environment;" \
+              "the package was not published."
             exit 1
           fi
           url_pattern='^https://[a-z0-9.-]+\.innovayse\.com$'
           if ! [[ "$HOSTPANEL_PLUGINS_API_URL" =~ $url_pattern ]]; then
-            echo "::error::Set the HOSTPANEL_PLUGINS_API_URL variable (organization or repository level) to the https origin of the marketplace API: an innovayse.com subdomain, without a path, port or user info."
+            echo "::error::Set the HOSTPANEL_PLUGINS_API_URL variable (organization or repository level)" \
+              "to the https origin of the marketplace API: an innovayse.com subdomain," \
+              "without a path, port or user info."
             exit 1
           fi
           zip="download/${ARCHIVE}"
@@ -416,7 +439,8 @@ jobs:
                 echo "Published ${PLUGIN_ID} ${VERSION} to the marketplace." | tee -a "$GITHUB_STEP_SUMMARY"
                 ;;
               InReview)
-                msg="${PLUGIN_ID} ${VERSION} was stored but is in the marketplace review queue. It is not offered until an administrator publishes it."
+                msg="${PLUGIN_ID} ${VERSION} was stored but is in the marketplace review queue."
+                msg="$msg It is not offered until an administrator publishes it."
                 echo "::warning::${msg}"
                 echo "$msg" >> "$GITHUB_STEP_SUMMARY"
                 ;;
@@ -428,21 +452,26 @@ jobs:
           elif [ "$status" = "409" ] && jq -e '.type == "VERSION_ALREADY_PUBLISHED"' "$body" > /dev/null 2>&1; then
             # A 409 is success only when the stored package is this very one; the same version with other bytes
             # would otherwise look published while the marketplace serves a different file.
-            lookup="$(api "$body" --request GET "${HOSTPANEL_PLUGINS_API_URL}/v1/plugins/${PLUGIN_ID}/versions/${VERSION}")"
+            lookup="$(api "$body" --request GET \
+              "${HOSTPANEL_PLUGINS_API_URL}/v1/plugins/${PLUGIN_ID}/versions/${VERSION}")"
             remote_sha=""
             if [ "$lookup" = "200" ]; then
               remote_sha="$(jq -r '.sha256 // empty' "$body" 2> /dev/null | tr 'A-F' 'a-f' || true)"
             fi
             if ! [[ "$remote_sha" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::${PLUGIN_ID} ${VERSION} already exists on the marketplace, but its sha256 could not be read (HTTP ${lookup}), so it cannot be compared with the release asset."
+              echo "::error::${PLUGIN_ID} ${VERSION} already exists on the marketplace, but its sha256" \
+                "could not be read (HTTP ${lookup}), so it cannot be compared with the release asset."
               exit 1
             fi
             local_sha="$(sha256sum "$zip" | cut -d ' ' -f 1)"
             if [ "$remote_sha" != "$local_sha" ]; then
-              echo "::error::${PLUGIN_ID} ${VERSION} already exists on the marketplace with a different package (marketplace sha256 ${remote_sha}, release asset sha256 ${local_sha}). It is not treated as published."
+              echo "::error::${PLUGIN_ID} ${VERSION} already exists on the marketplace with a different" \
+                "package (marketplace sha256 ${remote_sha}, release asset sha256 ${local_sha})." \
+                "It is not treated as published."
               exit 1
             fi
-            echo "::notice::${PLUGIN_ID} ${VERSION} is already published to the marketplace with the same package, nothing to do."
+            echo "::notice::${PLUGIN_ID} ${VERSION} is already published to the marketplace with the same" \
+              "package, nothing to do."
           else
             echo "::error::The marketplace refused the upload with HTTP ${status}."
             show_detail

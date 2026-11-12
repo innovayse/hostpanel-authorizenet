@@ -2,7 +2,8 @@ using System.Globalization;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 
-/// <summary>The currencies Authorize.Net charges in and the conversion between the host's minor units and its decimal text.</summary>
+/// <summary>The currencies Authorize.Net charges in and the conversion between the host's minor units and its decimal
+/// text.</summary>
 internal static class AuthorizeNetCurrencies
 {
     /// <summary>Every currency the Authorize.Net API documents for a transaction.</summary>
@@ -42,16 +43,20 @@ internal static class AuthorizeNetCurrencies
         }
 
         var major = amountMinor / Pow10(currency.MinorExponent);
-        return major.ToString("F" + currency.MinorExponent.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        var format = "F" + currency.MinorExponent.ToString(CultureInfo.InvariantCulture);
+        return major.ToString(format, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Reads Authorize.Net's decimal text back into minor units, exactly.</summary>
     /// <param name="value">The value as Authorize.Net wrote it; may be <see langword="null"/>.</param>
     /// <param name="currency">The currency the value is in.</param>
     /// <returns>
-    /// The amount in minor units, or <see langword="null"/> when the text is missing, is anything but digits with an optional
-    /// decimal point (no sign, no spaces, no thousands separators, no exponent), is zero, does not fit a <see langword="long"/>
-    /// in minor units, or has more decimals than the currency has. It is never rounded: a rounded amount could make a payment
+    /// The amount in minor units, or <see langword="null"/> when the text is missing, is anything but digits with an
+    /// optional
+    /// decimal point (no sign, no spaces, no thousands separators, no exponent), is zero, does not fit a <see
+    /// langword="long"/>
+    /// in minor units, or has more decimals than the currency has. It is never rounded: a rounded amount could make a
+    /// payment
     /// look like the invoice amount.
     /// </returns>
     public static long? ToMinor(string? value, AuthorizeNetCurrency currency)

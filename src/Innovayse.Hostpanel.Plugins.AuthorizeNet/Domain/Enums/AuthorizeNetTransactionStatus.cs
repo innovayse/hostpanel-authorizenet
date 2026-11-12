@@ -1,7 +1,8 @@
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 
 /// <summary>
-/// The status of a transaction as Authorize.Net reports it (<c>settledSuccessfully</c>, <c>declined</c> and so on). Read
+/// The status of a transaction as Authorize.Net reports it (<c>settledSuccessfully</c>, <c>declined</c> and so on).
+/// Read
 /// with <see cref="AuthorizeNetStatuses.Parse"/>. Values start at 1.
 /// </summary>
 internal enum AuthorizeNetTransactionStatus

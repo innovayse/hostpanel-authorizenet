@@ -9,13 +9,16 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Application;
 
-/// <summary>Starting a payment: what is sent to Authorize.Net, what the payer is sent to, and what is refused.</summary>
+/// <summary>Starting a payment: what is sent to Authorize.Net, what the payer is sent to, and what is
+/// refused.</summary>
 public sealed class AuthorizeNetCreatePaymentTests
 {
     /// <summary>A payment instruction the host would send.</summary>
-    private static readonly PaymentInstruction Instruction = new(AuthorizeNetSamples.Reference, 1050, "https://shop.example.test/back", "Invoice 12", "en");
+    private static readonly PaymentInstruction Instruction = new(AuthorizeNetSamples.Reference, 1050,
+        "https://shop.example.test/back", "Invoice 12", "en");
 
-    /// <summary>The payer is sent to the sandbox payment page with the encoded token, and the order number is the gateway order id.</summary>
+    /// <summary>The payer is sent to the sandbox payment page with the encoded token, and the order number is the
+    /// gateway order id.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task CreatePaymentAsync_ReturnsTheSandboxPaymentPage()
@@ -36,12 +39,14 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.Equal("apitest.authorize.net", Assert.Single(harness.Handler.Requests).Host);
     }
 
-    /// <summary>In production mode the call goes to the production API with the production credentials only, and the payer to the production page.</summary>
+    /// <summary>In production mode the call goes to the production API with the production credentials only, and the
+    /// payer to the production page.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task CreatePaymentAsync_InProductionModeUsesTheProductionEnvironmentOnly()
     {
-        var harness = new GatewayHarness(new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Mode] = "production" });
+        var harness = new GatewayHarness(
+            new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Mode] = "production" });
         harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
 
         var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
@@ -55,7 +60,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.DoesNotContain(GatewayHarness.SandboxKey, request.Body, StringComparison.Ordinal);
     }
 
-    /// <summary>The request starts with the credentials and carries the capture, the exact amount, the currency, the invoice number and the return address.</summary>
+    /// <summary>The request starts with the credentials and carries the capture, the exact amount, the currency, the
+    /// invoice number and the return address.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task CreatePaymentAsync_SendsTheOrderInSchemaOrder()
@@ -70,8 +76,10 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.Equal(
             new[] { "merchantAuthentication", "transactionRequest", "hostedPaymentSettings" },
             root.EnumerateObject().Select(p => p.Name).ToArray());
-        Assert.Equal(GatewayHarness.SandboxLoginId, root.GetProperty("merchantAuthentication").GetProperty("name").GetString());
-        Assert.Equal(GatewayHarness.SandboxKey, root.GetProperty("merchantAuthentication").GetProperty("transactionKey").GetString());
+        Assert.Equal(GatewayHarness.SandboxLoginId,
+            root.GetProperty("merchantAuthentication").GetProperty("name").GetString());
+        Assert.Equal(GatewayHarness.SandboxKey,
+            root.GetProperty("merchantAuthentication").GetProperty("transactionKey").GetString());
 
         var transaction = root.GetProperty("transactionRequest");
         Assert.Equal(
@@ -80,7 +88,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.Equal("authCaptureTransaction", transaction.GetProperty("transactionType").GetString());
         Assert.Equal("10.50", transaction.GetProperty("amount").GetString());
         Assert.Equal("USD", transaction.GetProperty("currencyCode").GetString());
-        Assert.Equal(AuthorizeNetSamples.Reference, transaction.GetProperty("order").GetProperty("invoiceNumber").GetString());
+        Assert.Equal(AuthorizeNetSamples.Reference,
+            transaction.GetProperty("order").GetProperty("invoiceNumber").GetString());
         Assert.Equal("Invoice 12", transaction.GetProperty("order").GetProperty("description").GetString());
 
         var setting = root.GetProperty("hostedPaymentSettings").GetProperty("setting")[0];
@@ -90,7 +99,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.Equal("https://shop.example.test/back", options.RootElement.GetProperty("cancelUrl").GetString());
     }
 
-    /// <summary>The configured currency is the one sent, and a description that is too long is cut to what Authorize.Net accepts.</summary>
+    /// <summary>The configured currency is the one sent, and a description that is too long is cut to what
+    /// Authorize.Net accepts.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task CreatePaymentAsync_SendsTheConfiguredCurrencyAndACutDescription()
@@ -98,7 +108,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         var harness = new GatewayHarness(new Dictionary<string, string?> { [AuthorizeNetConfigKeys.Currency] = "EUR" });
         harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
 
-        await harness.Gateway.CreatePaymentAsync(Instruction with { Description = new string('d', 300) }, CancellationToken.None);
+        await harness.Gateway.CreatePaymentAsync(Instruction with { Description = new string('d', 300) },
+            CancellationToken.None);
 
         using var content = Assert.Single(harness.Handler.Requests).Content();
         var transaction = content.RootElement.GetProperty("transactionRequest");
@@ -112,7 +123,8 @@ public sealed class AuthorizeNetCreatePaymentTests
     public async Task CreatePaymentAsync_ReadsAnAnswerWithAByteOrderMark()
     {
         var harness = new GatewayHarness();
-        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage(), byteOrderMark: true);
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage(),
+            byteOrderMark: true);
 
         var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
 
@@ -131,7 +143,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         var harness = new GatewayHarness();
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => harness.Gateway.CreatePaymentAsync(Instruction with { OrderNumber = orderNumber }, CancellationToken.None));
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { OrderNumber = orderNumber },
+                CancellationToken.None));
 
         Assert.Empty(harness.Handler.Requests);
     }
@@ -144,7 +157,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         var harness = new GatewayHarness();
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => harness.Gateway.CreatePaymentAsync(Instruction with { ReturnUrl = "http://shop.example.test/back" }, CancellationToken.None));
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { ReturnUrl = "http://shop.example.test/back" },
+                CancellationToken.None));
 
         Assert.Empty(harness.Handler.Requests);
     }
@@ -162,7 +176,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         Assert.Empty(harness.Handler.Requests);
     }
 
-    /// <summary>A refusal by Authorize.Net is raised with its code only, and reveals no credential, no token and none of its free text.</summary>
+    /// <summary>A refusal by Authorize.Net is raised with its code only, and reveals no credential, no token and none
+    /// of its free text.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task CreatePaymentAsync_RaisesARefusalWithoutLeaking()
@@ -170,9 +185,11 @@ public sealed class AuthorizeNetCreatePaymentTests
         var harness = new GatewayHarness();
         harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.Error("E00007"));
 
-        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
         Assert.Equal("E00007", ex.Code);
+        Assert.Equal(AuthorizeNetRefusal.Credentials, ex.Refusal);
         var everything = ex + string.Join('\n', harness.Logger.Entries.Select(e => e.Message));
         Assert.DoesNotContain(GatewayHarness.SandboxLoginId, everything, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.SandboxKey, everything, StringComparison.Ordinal);
@@ -187,7 +204,8 @@ public sealed class AuthorizeNetCreatePaymentTests
         var harness = new GatewayHarness();
         harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage(token: null));
 
-        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
         Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }

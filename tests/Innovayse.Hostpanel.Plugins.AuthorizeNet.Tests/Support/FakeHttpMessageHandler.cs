@@ -5,8 +5,10 @@ using System.Text.Json;
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
 /// <summary>
-/// The fake Authorize.Net: answers canned JSON per request name and records every request. Every call goes to one address,
-/// so a route is the name of the request, the single root member of its body. A route with several replies answers them in
+/// The fake Authorize.Net: answers canned JSON per request name and records every request. Every call goes to one
+/// address,
+/// so a route is the name of the request, the single root member of its body. A route with several replies answers them
+/// in
 /// order and repeats the last one; a request nobody set up fails the test loudly.
 /// </summary>
 internal sealed class FakeHttpMessageHandler : HttpMessageHandler
@@ -61,7 +63,8 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The canned response.</returns>
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 

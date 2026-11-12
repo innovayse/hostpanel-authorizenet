@@ -2,7 +2,8 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 
-/// <summary>The Authorize.Net API address of each environment. The two are separate systems with separate credentials.</summary>
+/// <summary>The Authorize.Net API address of each environment. The two are separate systems with separate
+/// credentials.</summary>
 internal static class AuthorizeNetEndpoints
 {
     /// <summary>The sandbox API address; one address takes every JSON request.</summary>

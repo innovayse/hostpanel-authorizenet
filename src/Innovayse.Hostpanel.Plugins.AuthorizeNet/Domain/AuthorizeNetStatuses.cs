@@ -6,20 +6,43 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 internal static class AuthorizeNetStatuses
 {
     /// <summary>
-    /// Reads a status word such as <c>settledSuccessfully</c> into the enum member named <c>SettledSuccessfully</c>. A word
-    /// that is empty, numeric or not a member answers <see cref="AuthorizeNetTransactionStatus.Unknown"/>, so a status
+    /// The status words Authorize.Net documents for a transaction, each with the member that names it. Only a word in
+    /// this table is understood; the words are matched without regard to case.
+    /// </summary>
+    private static readonly Dictionary<string, AuthorizeNetTransactionStatus> Words =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["authorizedPendingCapture"] = AuthorizeNetTransactionStatus.AuthorizedPendingCapture,
+            ["capturedPendingSettlement"] = AuthorizeNetTransactionStatus.CapturedPendingSettlement,
+            ["communicationError"] = AuthorizeNetTransactionStatus.CommunicationError,
+            ["refundSettledSuccessfully"] = AuthorizeNetTransactionStatus.RefundSettledSuccessfully,
+            ["refundPendingSettlement"] = AuthorizeNetTransactionStatus.RefundPendingSettlement,
+            ["approvedReview"] = AuthorizeNetTransactionStatus.ApprovedReview,
+            ["declined"] = AuthorizeNetTransactionStatus.Declined,
+            ["couldNotVoid"] = AuthorizeNetTransactionStatus.CouldNotVoid,
+            ["expired"] = AuthorizeNetTransactionStatus.Expired,
+            ["generalError"] = AuthorizeNetTransactionStatus.GeneralError,
+            ["failedReview"] = AuthorizeNetTransactionStatus.FailedReview,
+            ["settledSuccessfully"] = AuthorizeNetTransactionStatus.SettledSuccessfully,
+            ["settlementError"] = AuthorizeNetTransactionStatus.SettlementError,
+            ["underReview"] = AuthorizeNetTransactionStatus.UnderReview,
+            ["voided"] = AuthorizeNetTransactionStatus.Voided,
+            ["FDSPendingReview"] = AuthorizeNetTransactionStatus.FdsPendingReview,
+            ["FDSAuthorizedPendingReview"] = AuthorizeNetTransactionStatus.FdsAuthorizedPendingReview,
+            ["returnedItem"] = AuthorizeNetTransactionStatus.ReturnedItem,
+        };
+
+    /// <summary>
+    /// Reads a status word such as <c>settledSuccessfully</c> into the member that names it, through the table of
+    /// documented words. A word that is empty, numeric or not in the table answers
+    /// <see cref="AuthorizeNetTransactionStatus.Unknown"/>, so a status
     /// Authorize.Net adds later never throws and never counts as success.
     /// </summary>
     /// <param name="raw">The status word as Authorize.Net sent it; may be <see langword="null"/>.</param>
     /// <returns>The member that names the word, or <see cref="AuthorizeNetTransactionStatus.Unknown"/>.</returns>
     public static AuthorizeNetTransactionStatus Parse(string? raw)
     {
-        if (string.IsNullOrEmpty(raw) || char.IsDigit(raw[0]))
-        {
-            return AuthorizeNetTransactionStatus.Unknown;
-        }
-
-        return Enum.TryParse(raw, true, out AuthorizeNetTransactionStatus status) && Enum.IsDefined(status)
+        return raw is not null && Words.TryGetValue(raw, out var status)
             ? status
             : AuthorizeNetTransactionStatus.Unknown;
     }
@@ -43,7 +66,8 @@ internal static class AuthorizeNetStatuses
                 or AuthorizeNetTransactionStatus.FailedReview
                 or AuthorizeNetTransactionStatus.GeneralError
                 => AuthorizeNetStatusKind.Declined,
-            AuthorizeNetTransactionStatus.RefundSettledSuccessfully or AuthorizeNetTransactionStatus.RefundPendingSettlement
+            AuthorizeNetTransactionStatus.RefundSettledSuccessfully
+                or AuthorizeNetTransactionStatus.RefundPendingSettlement
                 => AuthorizeNetStatusKind.Refund,
             _ => AuthorizeNetStatusKind.Pending,
         };

@@ -8,7 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Infrastructure;
 
-/// <summary>The API client: how it reads answers, what a failure reveals, and how it reads the transaction lists.</summary>
+/// <summary>The API client: how it reads answers, what a failure reveals, and how it reads the transaction
+/// lists.</summary>
 public sealed class AuthorizeNetApiClientTests
 {
     /// <summary>The login id of the client under test; tests assert it never leaks.</summary>
@@ -32,7 +33,8 @@ public sealed class AuthorizeNetApiClientTests
     /// <returns>The lines, written as JSON.</returns>
     private static string[] OtherLines(int count)
     {
-        return Enumerable.Range(1, count).Select(i => AuthorizeNetSamples.Line("settledSuccessfully", "OTHER-" + i, (1000 + i).ToString())).ToArray();
+        return Enumerable.Range(1, count).Select(
+            i => AuthorizeNetSamples.Line("settledSuccessfully", "OTHER-" + i, (1000 + i).ToString())).ToArray();
     }
 
     /// <summary>An answer that starts with the byte order mark is read like any other.</summary>
@@ -41,9 +43,11 @@ public sealed class AuthorizeNetApiClientTests
     public async Task GetTransactionAsync_ReadsAnAnswerWithAByteOrderMark()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest, AuthorizeNetSamples.Details("settledSuccessfully"), byteOrderMark: true);
+        handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest,
+            AuthorizeNetSamples.Details("settledSuccessfully"), byteOrderMark: true);
 
-        var transaction = await ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None);
+        var transaction = await ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId,
+            CancellationToken.None);
 
         Assert.Equal(AuthorizeNetSamples.TransactionId, transaction.TransactionId);
         Assert.Equal("1111", transaction.CardLastFour);
@@ -56,7 +60,8 @@ public sealed class AuthorizeNetApiClientTests
     public async Task GetTransactionAsync_RaisesAFailureStatusWithoutTheBody()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest, "<html>" + AuthorizeNetSamples.Detail + "</html>", HttpStatusCode.ServiceUnavailable);
+        handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest, "<html>" + AuthorizeNetSamples.Detail + "</html>",
+            HttpStatusCode.ServiceUnavailable);
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None));
@@ -88,7 +93,8 @@ public sealed class AuthorizeNetApiClientTests
     public async Task GetTransactionAsync_RaisesABrokenConnectionWithoutAStatus()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Fail(AuthorizeNetRequests.TransactionDetailsRequest, new HttpRequestException(AuthorizeNetSamples.Detail));
+        handler.Fail(AuthorizeNetRequests.TransactionDetailsRequest,
+            new HttpRequestException(AuthorizeNetSamples.Detail));
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, CancellationToken.None));
@@ -99,7 +105,8 @@ public sealed class AuthorizeNetApiClientTests
         Assert.DoesNotContain(AuthorizeNetSamples.Detail, ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A cancellation the caller asked for stays a cancellation and is not turned into a failure of Authorize.Net.</summary>
+    /// <summary>A cancellation the caller asked for stays a cancellation and is not turned into a failure of
+    /// Authorize.Net.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task GetTransactionAsync_KeepsACancellationTheCallerAskedFor()
@@ -112,17 +119,21 @@ public sealed class AuthorizeNetApiClientTests
             () => ClientFor(handler).GetTransactionAsync(AuthorizeNetSamples.TransactionId, cancelled.Token));
     }
 
-    /// <summary>A list longer than one page is read page by page, counting from page one, until its whole total is read.</summary>
+    /// <summary>A list longer than one page is read page by page, counting from page one, until its whole total is
+    /// read.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task FindTransactionsAsync_ReadsEveryPageOfALongList()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(1001, OtherLines(AuthorizeNetRequests.PageSize)));
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(1001, AuthorizeNetSamples.Line("settledSuccessfully")));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(1001, OtherLines(AuthorizeNetRequests.PageSize)));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(1001, AuthorizeNetSamples.Line("settledSuccessfully")));
         handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList());
 
-        var found = await ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
+        var found = await ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference,
+            CancellationToken.None);
 
         Assert.Equal(AuthorizeNetSamples.TransactionId, Assert.Single(found).TransactionId);
         var pages = new List<int>();
@@ -135,13 +146,15 @@ public sealed class AuthorizeNetApiClientTests
         Assert.Equal(new[] { 1, 2 }, pages);
     }
 
-    /// <summary>A list that stays longer than the client reads is raised, never read as if the payment were not in it.</summary>
+    /// <summary>A list that stays longer than the client reads is raised, never read as if the payment were not in
+    /// it.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task FindTransactionsAsync_RaisesAListItWillNotReadToTheEnd()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(1_000_000, OtherLines(AuthorizeNetRequests.PageSize)));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(1_000_000, OtherLines(AuthorizeNetRequests.PageSize)));
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
@@ -155,7 +168,8 @@ public sealed class AuthorizeNetApiClientTests
     public async Task FindTransactionsAsync_RaisesAFullPageWithoutATotal()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(null, OtherLines(AuthorizeNetRequests.PageSize)));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(null, OtherLines(AuthorizeNetRequests.PageSize)));
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
@@ -169,15 +183,18 @@ public sealed class AuthorizeNetApiClientTests
     public async Task FindTransactionsAsync_ReadsAShortPageWithoutATotalAsTheWholeList()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(null, AuthorizeNetSamples.Line("declined")));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.TransactionList(null, AuthorizeNetSamples.Line("declined")));
         handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList());
 
-        var found = await ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
+        var found = await ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference,
+            CancellationToken.None);
 
         Assert.Equal("declined", Assert.Single(found).Status);
     }
 
-    /// <summary>The settled batches asked for are the last thirty days up to now, inside the 31 days Authorize.Net allows.</summary>
+    /// <summary>The settled batches asked for are the last thirty days up to now, inside the 31 days Authorize.Net
+    /// allows.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
     public async Task FindTransactionsAsync_AsksForTheLastThirtyDaysOfBatches()
@@ -188,7 +205,8 @@ public sealed class AuthorizeNetApiClientTests
 
         await ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
 
-        using var content = handler.Requests.Single(r => r.Root == AuthorizeNetRequests.SettledBatchListRequest).Content();
+        using var content = handler.Requests.Single(
+            r => r.Root == AuthorizeNetRequests.SettledBatchListRequest).Content();
         Assert.Equal("2026-10-13T10:00:00Z", content.RootElement.GetProperty("firstSettlementDate").GetString());
         Assert.Equal("2026-11-12T10:00:00Z", content.RootElement.GetProperty("lastSettlementDate").GetString());
     }
@@ -214,7 +232,8 @@ public sealed class AuthorizeNetApiClientTests
     public async Task FindTransactionsAsync_DoesNotRepeATextPassedOffAsACode()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.Error("see " + AuthorizeNetSamples.Detail));
+        handler.Reply(AuthorizeNetRequests.UnsettledListRequest,
+            AuthorizeNetSamples.Error("see " + AuthorizeNetSamples.Detail));
 
         var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
             () => ClientFor(handler).FindTransactionsAsync(AuthorizeNetSamples.Reference, CancellationToken.None));
