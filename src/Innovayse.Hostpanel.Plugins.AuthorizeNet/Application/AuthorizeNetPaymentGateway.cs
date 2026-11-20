@@ -18,8 +18,9 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// Authorize.Net payment gateway plugin. A payment is one transaction the payer makes on Authorize.Net's Accept Hosted
 /// payment page, which the payer opens with a form POST of the form token; the plugin reads its state when the host
 /// asks for the status and refunds it on request. It has no webhook: the SDK gives a callback no way to settle a
-/// payment, so settlement is the host's polling of <see cref="GetStatusAsync"/>, which always reads Authorize.Net's
-/// own state. Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
+/// payment, so settlement is the host's polling of
+/// <see cref="GetStatusAsync(string, CancellationToken)"/>, which always reads Authorize.Net's own state.
+/// Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
 /// </summary>
 public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus
 {
