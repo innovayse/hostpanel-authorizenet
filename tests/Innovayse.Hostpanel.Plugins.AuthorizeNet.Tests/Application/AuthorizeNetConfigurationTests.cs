@@ -95,21 +95,31 @@ public sealed class AuthorizeNetConfigurationTests
             content.RootElement.GetProperty("merchantAuthentication").GetProperty("name").GetString());
     }
 
-    /// <summary>The currency is the one configured, as the host's numeric code, and US dollars while none is
-    /// set.</summary>
+    /// <summary>The currency is the one configured, as the host's numeric code.</summary>
     /// <param name="setting">The currency setting.</param>
     /// <param name="numeric">The numeric code the host must see.</param>
     [Theory]
     [InlineData("USD", "840")]
     [InlineData("eur", "978")]
     [InlineData(" GBP ", "826")]
-    [InlineData("", "840")]
-    [InlineData(null, "840")]
     public void CurrencyCode_IsTheConfiguredCurrency(string? setting, string numeric)
     {
         var harness = With(AuthorizeNetConfigKeys.Currency, setting);
 
         Assert.Equal(numeric, harness.Gateway.CurrencyCode);
+    }
+
+    /// <summary>A currency nobody chose is refused, like a wrong one: there is no silent default.</summary>
+    /// <param name="setting">The currency setting.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(null)]
+    public void CurrencyCode_RefusesAnEmptySetting(string? setting)
+    {
+        var harness = With(AuthorizeNetConfigKeys.Currency, setting);
+
+        Assert.Throws<InvalidOperationException>(() => harness.Gateway.CurrencyCode);
     }
 
     /// <summary>A currency Authorize.Net does not charge in is refused.</summary>

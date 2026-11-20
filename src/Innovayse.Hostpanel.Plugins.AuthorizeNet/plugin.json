@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "authorizenet",
   "name": "Authorize.Net",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Innovayse",
   "description": "Payments through the Authorize.Net Accept Hosted payment form, with refunds of settled card payments.",
   "type": "Payment",

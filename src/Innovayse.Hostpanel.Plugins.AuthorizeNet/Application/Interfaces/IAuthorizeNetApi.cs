@@ -49,4 +49,15 @@ internal interface IAuthorizeNetApi
         long amountMinor,
         string refundReference,
         CancellationToken ct);
+
+    /// <summary>Cancels an unsettled card payment so the payer is never charged (<c>voidTransaction</c>).</summary>
+    /// <param name="transactionId">The transaction id of the unsettled payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The reference of the void, which is the id of the transaction it cancelled.</returns>
+    Task<string> VoidAsync(string transactionId, CancellationToken ct);
+
+    /// <summary>Reads the merchant account (<c>getMerchantDetailsRequest</c>): its mode and its currencies.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The merchant details.</returns>
+    Task<AuthorizeNetMerchantDetails> GetMerchantDetailsAsync(CancellationToken ct);
 }

@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Text.Json.Nodes;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
@@ -31,6 +32,9 @@ internal static class AuthorizeNetRequests
     /// body.</summary>
     public const string BatchTransactionsRequest = "getTransactionListRequest";
 
+    /// <summary>The name of the request that reads the merchant account; it is the root member of the body.</summary>
+    public const string MerchantDetailsRequest = "getMerchantDetailsRequest";
+
     /// <summary>The name of the request that creates a transaction, here a refund; it is the root member of the
     /// body.</summary>
     public const string CreateTransactionRequest = "createTransactionRequest";
@@ -51,19 +55,21 @@ internal static class AuthorizeNetRequests
     /// too.</summary>
     private const string MaskedExpirationDate = "XXXX";
 
-    /// <summary>The label of the button that sends the payer back to the host from the receipt page.</summary>
-    private const string ReturnButtonText = "Continue";
+    /// <summary>The transaction type that cancels an unsettled transaction.</summary>
+    private const string VoidType = "voidTransaction";
 
-    /// <summary>The label of the button that sends the payer back to the host from the payment form.</summary>
-    private const string CancelButtonText = "Cancel";
+    /// <summary>The longest e-mail address Authorize.Net accepts for a customer, in characters.</summary>
+    private const int MaxEmailLength = 255;
 
     /// <summary>The page size of the transaction lists, the most Authorize.Net returns.</summary>
     public const int PageSize = 1000;
 
     /// <summary>
     /// Builds the form token request for one payment: one authorize-and-capture transaction under the host's order
-    /// number as
-    /// invoice number, with the payer returned to the host's address from the receipt and from the cancel button.
+    /// number as invoice number, with the payer returned to the host's address from the receipt and from the cancel
+    /// button, whose labels follow the host's language. The page takes cards only (a bank account payment could not be
+    /// refunded by this plugin) and always asks for the card code. The payer's e-mail address is sent as the customer
+    /// e-mail when it is usable, so the receipt can be mailed.
     /// </summary>
     /// <param name="credentials">The credentials of the environment.</param>
     /// <param name="instruction">The host's payment instruction.</param>
@@ -88,13 +94,25 @@ internal static class AuthorizeNetRequests
             ["currencyCode"] = currency.Alpha,
             ["order"] = order,
         };
+        if (UsableEmail(instruction.PayerEmail) is { } email)
+        {
+            transaction["customer"] = new JsonObject { ["email"] = email };
+        }
+
+        var texts = AuthorizeNetHostedPageTexts.For(instruction.Language);
         var returnOptions = new JsonObject
         {
             ["showReceipt"] = true,
             ["url"] = instruction.ReturnUrl,
-            ["urlText"] = ReturnButtonText,
+            ["urlText"] = texts.Return,
             ["cancelUrl"] = instruction.ReturnUrl,
-            ["cancelUrlText"] = CancelButtonText,
+            ["cancelUrlText"] = texts.Cancel,
+        };
+        var paymentOptions = new JsonObject
+        {
+            ["cardCodeRequired"] = true,
+            ["showCreditCard"] = true,
+            ["showBankAccount"] = false,
         };
         return Request(
             HostedPageRequest,
@@ -102,8 +120,48 @@ internal static class AuthorizeNetRequests
             ("transactionRequest", transaction),
             ("hostedPaymentSettings", new JsonObject
             {
-                ["setting"] = new JsonArray(Setting("hostedPaymentReturnOptions", returnOptions)),
+                ["setting"] = new JsonArray(
+                    Setting("hostedPaymentReturnOptions", returnOptions),
+                    Setting("hostedPaymentPaymentOptions", paymentOptions)),
             }));
+    }
+
+    /// <summary>
+    /// Builds the request that cancels an unsettled transaction, so the payer is never charged. A void carries the
+    /// transaction it cancels and nothing else.
+    /// </summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="transactionId">The transaction id of the unsettled payment.</param>
+    /// <returns>The JSON body.</returns>
+    public static string Void(AuthorizeNetCredentials credentials, string transactionId)
+    {
+        var transaction = new JsonObject { ["transactionType"] = VoidType, ["refTransId"] = transactionId };
+        return Request(CreateTransactionRequest, credentials, ("transactionRequest", transaction));
+    }
+
+    /// <summary>Builds the request that reads the merchant account.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <returns>The JSON body.</returns>
+    public static string MerchantDetails(AuthorizeNetCredentials credentials)
+    {
+        return Request(MerchantDetailsRequest, credentials);
+    }
+
+    /// <summary>
+    /// Takes the payer's e-mail address for the customer block when Authorize.Net can be expected to accept it: a plain
+    /// address, no longer than the field. Anything else is left out, so a strange address never fails the payment.
+    /// </summary>
+    /// <param name="email">The address the host knows, or <see langword="null"/>.</param>
+    /// <returns>The trimmed address, or <see langword="null"/> when there is none or it is not usable.</returns>
+    private static string? UsableEmail(string? email)
+    {
+        var trimmed = email?.Trim();
+        return !string.IsNullOrEmpty(trimmed)
+            && trimmed.Length <= MaxEmailLength
+            && MailAddress.TryCreate(trimmed, out var parsed)
+            && string.Equals(parsed.Address, trimmed, StringComparison.Ordinal)
+            ? trimmed
+            : null;
     }
 
     /// <summary>Builds the request that reads one transaction.</summary>

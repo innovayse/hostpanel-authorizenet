@@ -26,9 +26,10 @@ separate .NET class library that references only the published `Hostpanel.Sdk` p
 
 | Host operation | Authorize.Net API | Notes |
 |---|---|---|
-| Start a payment | `getHostedPaymentPageRequest` | One `authCaptureTransaction` with the amount, the currency, the order number as `invoiceNumber` and the invoice text as description (cut to 255 characters). The return address is sent as the receipt and the cancel address of the payment form. The order number is the gateway order id, so it must be one to twenty letters, digits, dots, hyphens or underscores; anything else is refused before a call. The return address must be an absolute `https` address. The payer's browser posts the form token, as the `token` field, to the payment page of the mode (`https://test.authorize.net/payment/payment` or `https://accept.authorize.net/payment/payment`); the session is a form post. The address is built from the mode and never taken from an answer. |
+| Start a payment | `getHostedPaymentPageRequest` | One `authCaptureTransaction` with the amount, the currency, the order number as `invoiceNumber` and the invoice text as description (cut to 255 characters). The return address is sent as the receipt and the cancel address of the payment form. The order number is the gateway order id, so it must be one to twenty letters, digits, dots, hyphens or underscores; anything else is refused before a call. The return address must be an absolute `https` address. The payer's browser posts the form token, as the `token` field, to the payment page of the mode (`https://test.authorize.net/payment/payment` or `https://accept.authorize.net/payment/payment`); the session is a form post. The address is built from the mode and never taken from an answer. The hosted page takes cards only and always asks for the card code (`hostedPaymentPaymentOptions` with `cardCodeRequired`, `showCreditCard` and no `showBankAccount`), because a bank account payment could not be refunded by this plugin. The payer's e-mail address, when the host knows a plain one, is sent as `customer.email`. The labels of the receipt and cancel buttons follow `PaymentInstruction.Language` (English, Russian, Armenian, German, French, Spanish, Italian, Portuguese, Dutch and Polish; anything else gets English). |
 | Read the status | `getUnsettledTransactionListRequest`, `getSettledBatchListRequest`, `getTransactionListRequest`, then `getTransactionDetailsRequest` | Authorize.Net cannot be searched by invoice number, so the plugin reads the unsettled transactions and the batches settled in the last thirty days page by page and keeps the lines made under the payment's invoice number. A list the client will not read to its end (more than ten pages of 1000 lines, a full page without a total) is raised, never read as "not there". A captured transaction (`capturedPendingSettlement` or `settledSuccessfully`) is read in detail and is `Paid` only when its transaction id and invoice number are the ones asked for, its amount reads exactly and is above zero, and its currency is the configured one. Anything else that says captured is `Pending` and logs a warning, so it credits nothing. A payment nobody has paid has no transaction at Authorize.Net and is `Pending`, never `Declined`. `declined`, `voided`, `expired`, `failedReview` and `generalError` are `Declined` when every transaction of the payment is one of them. Reviews, held payments, a failed settlement and every unknown status are `Pending`. Two different captured transactions under one invoice number, and a refusal or an outage while reading, are raised so the host asks again. |
-| Refund | lists as above, `getTransactionDetailsRequest`, then `createTransactionRequest` with `refundTransaction` | Full or partial, in the payment's currency, only for a payment that has settled (`settledSuccessfully`) and was paid by card: the refund carries the last four digits of the card, `XXXX` as the expiration date and the transaction id. A payment that is captured but not yet settled is refused until it settles. A refund is refused when it, with what the host has already refunded, is more than the payment holds, or when the amount of the payment cannot be read. Authorize.Net has no idempotency key: the host's refund id is digested into a reference of twenty characters (`R` and nineteen hexadecimal digits) that is sent as the refund's `invoiceNumber`, and every call first looks that number up in the same lists and answers the transaction id of a refund it finds without sending anything. A lookup that fails sends nothing. The overload without a refund id gives every call its own, so two refunds of one amount are both made. |
+| Test Connection | `getMerchantDetailsRequest` | The plugin reports its state through `IPluginStatus`: healthy when Authorize.Net accepts the credentials of the mode, degraded when the account does not list the configured currency or is in test mode while the plugin is in production mode, unavailable when the credentials are refused, a setting is missing or Authorize.Net cannot be asked. |
+| Refund | lists as above, `getTransactionDetailsRequest`, then `createTransactionRequest` with `refundTransaction` | Full or partial, in the payment's currency, only for a payment that has settled (`settledSuccessfully`) and was paid by card: the refund carries the last four digits of the card, `XXXX` as the expiration date and the transaction id. A payment that is captured but not yet settled (`capturedPendingSettlement`) cannot be refunded in part and is refused until it settles, but a full refund of it (the whole amount, nothing refunded before) is sent as `voidTransaction`, which cancels it before the payer is charged; the reference of a void is the id of the transaction it cancelled, and a retry that finds the payment `voided` answers the same id and sends nothing. A refund is refused when it, with what the host has already refunded, is more than the payment holds, or when the amount of the payment cannot be read. Authorize.Net has no idempotency key: the host's refund id is digested into a reference of twenty characters (`R` and nineteen hexadecimal digits) that is sent as the refund's `invoiceNumber`, and every call first looks that number up in the same lists and answers the transaction id of a refund it finds without sending anything. A lookup that fails sends nothing. The overload without a refund id gives every call its own, so two refunds of one amount are both made. |
 
 Amounts: the host's minor units are converted with the currency's ISO 4217 exponent (two decimals for every currency the
 plugin offers). Authorize.Net takes the
@@ -36,7 +37,8 @@ value as text with those decimals (`10.50`). An amount it reports with more deci
 
 The transaction details do not repeat the currency of a transaction, so a paid status carries the currency this plugin
 charges in, which is the one it asked for.
-It must be the currency of the Authorize.Net merchant account; the plugin cannot see a mismatch.
+It must be the currency of the Authorize.Net merchant account; Test Connection compares it with the currencies the
+account lists.
 
 ## The payment page and the form POST
 
@@ -66,7 +68,7 @@ Configured on the Integrations page after installing the plugin.
 | `sandbox_transaction_key` | secret | for sandbox mode | The transaction key of the sandbox account. Stored encrypted by the host and never logged. |
 | `production_login_id` | text | for production mode | The API login ID of the production account. |
 | `production_transaction_key` | secret | for production mode | The transaction key of the production account. Stored encrypted by the host and never logged. |
-| `currency` | select (10 currencies) | yes | The one currency the plugin charges in: AUD, CAD, DKK, EUR, GBP, NOK, NZD, PLN, SEK or USD. It must be the currency of the merchant account. The host offers Authorize.Net only for invoices in this currency. |
+| `currency` | select (10 currencies) | yes | The one currency the plugin charges in: AUD, CAD, DKK, EUR, GBP, NOK, NZD, PLN, SEK or USD. It must be the currency of the merchant account. An empty value is refused like a wrong one; there is no default currency. The host offers Authorize.Net only for invoices in this currency. |
 
 Each mode reads the credentials of its own environment and of no other: a sandbox call can never carry production
 credentials, and a missing credential is refused
@@ -83,16 +85,39 @@ the store read the lists, which is one call for
 the unsettled transactions, one for the batch list and one for every batch settled in the last thirty days; the host's
 reconciliation backs off between its asks.
 
+An entry is never removed. It only points at the transaction, and the transaction id of a payment does not change. The
+state is not kept: every status read asks Authorize.Net for the details of the kept transaction, so a payment that is
+voided or reversed later reads as declined or pending and credits nothing, and a refund reads the details too.
+
+## Decisions and what is not built
+
+- **Webhooks are not built.** Authorize.Net's notification carries only the transaction id, not the invoice number, and
+  its documentation does not say how the signature key is turned into the HMAC key or how the `X-ANET-Signature` value
+  is written. A webhook that cannot be verified must not be accepted, and the SDK still gives a callback no way to
+  settle a payment, so it would only save the status read some calls. Settlement stays the host's polling.
+- **Saved cards are not built.** They need `IStoredCredentialPlugin`, and the page where the payer enters a card
+  (`getHostedProfilePageRequest`) opens with a form POST of a token, which `SaveMethodSession` cannot describe yet
+  (innovayse/hostpanel-sdk#95). Subsequent authorization flags, saving a card during a payment and charging a stored
+  card follow from it.
+- **Recurring billing through Authorize.Net (`ARBCreateSubscriptionRequest`) is not planned.** The host creates its own
+  renewal invoices and decides what to charge, so a second schedule at Authorize.Net would only disagree with it.
+- **Held transactions** (`FDSPendingReview`, `FDSAuthorizedPendingReview`) stay `Pending`: the SDK has no held state
+  yet, so the plugin has nothing to report and `updateHeldTransactionRequest` has no caller.
+- **CAPTCHA, billing address options, Accept.js and eCheck** are not used. The hosted page asks for the card code only;
+  a bank account payment is switched off because this plugin refunds cards only.
+
 ## No webhook
 
-The plugin has no webhook route and declares no capability and no external origin. Settlement is the host's polling of
+The plugin has no webhook route and declares no capability and no external origin (see "Decisions and what is not
+built"). Settlement is the host's polling of
 `GetStatusAsync`, which always reads
 Authorize.Net's own state.
 
 ## Assumptions to verify in the sandbox
 
 These follow Authorize.Net's published documentation and have not been run against Authorize.Net from this repository,
-because the tests never reach the network:
+because the tests never reach the network. Running them needs a sandbox account, which the last change did not have,
+so each one stays listed until someone runs it; an assumption that fails is fixed in the code and covered by a test:
 
 - The payment page opens from a POST of the `token` field to `https://accept.authorize.net/payment/payment`, as
   Authorize.Net documents. This has
@@ -115,6 +140,14 @@ because the tests never reach the network:
   receipt page and from the cancel button, and the
   hosted request takes `currencyCode`.
 - The details of a captured transaction carry a `settleAmount` or an `authAmount`, and that amount is the amount paid.
+- `getMerchantDetailsRequest` answers `isTestMode` as a boolean and `currencies` as a list of alphabetic codes; an
+  answer without `isTestMode` is treated as unusable.
+- A `voidTransaction` of a `capturedPendingSettlement` transaction is approved with response code `1`, and its answer
+  carries the id of the transaction it cancelled (the Authorize.Net reference shows the same id as `refTransId`); the
+  voided transaction then reads `voided`.
+- `hostedPaymentPaymentOptions` takes `cardCodeRequired`, `showCreditCard` and `showBankAccount` as booleans, and the
+  button labels in `hostedPaymentReturnOptions` may hold non-Latin text.
+- `customer.email` is accepted in the `transactionRequest` of the hosted page request, after `order`.
 
 ## Marketplace listing
 

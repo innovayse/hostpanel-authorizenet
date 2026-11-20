@@ -11,6 +11,11 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// payment much later; the host only ever asks for a refund after a status read has reported the payment paid, and that
 /// read
 /// writes here. A payment paid before the plugin saw it is found through the lists as long as they reach.
+///
+/// An entry is never removed, and it never has to be: it only points at the transaction, and the transaction id of a
+/// payment does not change. The state is not kept, so a status read always asks Authorize.Net for the details of the
+/// kept transaction, and a payment voided or reversed later reads as declined or pending, never as the paid it once
+/// was. A refund reads the details too, so it never acts on the entry alone.
 /// </summary>
 internal sealed class AuthorizeNetTransactionLedger
 {
