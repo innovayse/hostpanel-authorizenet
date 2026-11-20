@@ -6,6 +6,31 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0]
+
+### Added
+
+- Test Connection through `IPluginStatus`: the plugin reads `getMerchantDetailsRequest` with the saved credentials and
+  reports healthy, degraded (the account does not list the configured currency, or it is in test mode while the plugin
+  is in production mode) or unavailable (credentials refused, a setting missing, Authorize.Net not reachable).
+- A full refund of a payment that is captured but not settled yet is sent as `voidTransaction`, so a refund asked for
+  within a day is no longer stuck. A retry that finds the payment voided answers the same reference and sends nothing.
+  A partial refund of an unsettled payment is still refused until it settles.
+- The hosted payment page now asks for the card code, shows cards only and sends the payer's e-mail address as the
+  customer e-mail when the host knows a plain one.
+- The receipt and cancel button labels follow the host's language (English, Russian, Armenian, German, French,
+  Spanish, Italian, Portuguese, Dutch and Polish; other languages get English).
+- Unit tests for the request bodies, the scalar text converter and the API exception, which were only covered
+  indirectly.
+
+### Changed
+
+- An empty `currency` setting is refused like a wrong one. The silent fallback to US dollars is removed.
+- `rules/plugin.md` now says that `sdkVersion` is the plugin contract level (`1.0`), not the version of the SDK package.
+- The README records what happens to the kept transaction when a payment is voided or reversed later (nothing is
+  kept but the id, the details decide), and which items are not built and why: webhooks, saved cards, recurring billing
+  through Authorize.Net, held transactions, CAPTCHA, Accept.js and eCheck.
+
 ## [1.0.0]
 
 The first release; the version in `plugin.json` and the project is 1.0.0, and the release tag is `v1.0.0`.

@@ -61,17 +61,4 @@ public sealed class AuthorizeNetStatusesTests
     {
         Assert.Equal(AuthorizeNetStatusKind.Pending, AuthorizeNetStatuses.Classify(word));
     }
-
-    /// <summary>Only a settled payment can be refunded.</summary>
-    /// <param name="word">The status word.</param>
-    /// <param name="settled">Whether the payment counts as settled.</param>
-    [Theory]
-    [InlineData("settledSuccessfully", true)]
-    [InlineData("capturedPendingSettlement", false)]
-    [InlineData("declined", false)]
-    [InlineData(null, false)]
-    public void IsSettled_IsTrueOnlyForASettledPayment(string? word, bool settled)
-    {
-        Assert.Equal(settled, AuthorizeNetStatuses.IsSettled(word));
-    }
 }

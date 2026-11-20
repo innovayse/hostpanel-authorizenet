@@ -110,6 +110,27 @@ internal static class AuthorizeNetSamples
         return "{\"transactionResponse\":{\"responseCode\":\"1\"" + member + "},\"refId\":\"\"," + OkMessages + "}";
     }
 
+    /// <summary>Builds the answer to an approved void; Authorize.Net answers it with the id of the transaction it
+    /// cancelled.</summary>
+    /// <param name="id">The transaction id the answer carries.</param>
+    /// <returns>The JSON.</returns>
+    public static string VoidApproved(string id = TransactionId)
+    {
+        return "{\"transactionResponse\":{\"responseCode\":\"1\",\"transId\":\"" + id + "\"},\"refId\":\"\","
+            + OkMessages + "}";
+    }
+
+    /// <summary>Builds the answer to the merchant details request.</summary>
+    /// <param name="isTestMode">Whether the account is in test mode, or <see langword="null"/> to leave it out.</param>
+    /// <param name="currencies">The currencies the account accepts.</param>
+    /// <returns>The JSON.</returns>
+    public static string MerchantDetails(bool? isTestMode, params string[] currencies)
+    {
+        var mode = isTestMode is null ? string.Empty : "\"isTestMode\":" + (isTestMode.Value ? "true" : "false") + ",";
+        var list = "\"currencies\":[" + string.Join(",", currencies.Select(c => "\"" + c + "\"")) + "],";
+        return "{" + mode + list + "\"merchantName\":\"Example Shop\"," + OkMessages + "}";
+    }
+
     /// <summary>Builds the answer to a refund Authorize.Net did not approve.</summary>
     /// <param name="errorCode">The error code of the transaction, for example <c>54</c>.</param>
     /// <returns>The JSON.</returns>

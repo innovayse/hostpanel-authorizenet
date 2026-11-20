@@ -41,6 +41,12 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     /// <summary>The operation name of the refund call, for messages.</summary>
     private const string RefundOperation = "refund";
 
+    /// <summary>The operation name of the void call, for messages.</summary>
+    private const string VoidOperation = "void";
+
+    /// <summary>The operation name of the merchant details call, for messages.</summary>
+    private const string MerchantDetailsOperation = "get merchant details";
+
     /// <summary>The response code of an approved transaction.</summary>
     private const string ApprovedResponseCode = "1";
 
@@ -185,6 +191,39 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         }
 
         throw Unusable(RefundOperation);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Authorize.Net answers a void with the id of the transaction it cancelled, so the id that was asked about is the
+    /// reference of the void, and a retry of a void that went through can be answered without sending it again.
+    /// </remarks>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the void, did not approve it, or could not be reached.
+    /// </exception>
+    public async Task<string> VoidAsync(string transactionId, CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.Void(_credentials, transactionId);
+        var answer = await SendAsync<AuthorizeNetCreateTransactionWire>(VoidOperation, body, ct);
+        EnsureOk(VoidOperation, answer.Messages);
+
+        var outcome = answer.TransactionResponse ?? throw Unusable(VoidOperation);
+        return string.Equals(outcome.ResponseCode, ApprovedResponseCode, StringComparison.Ordinal)
+            ? transactionId
+            : throw Refused(VoidOperation, outcome.Errors?.FirstOrDefault()?.ErrorCode);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the call, answered without saying whether the account is in test mode, or could not be
+    /// reached.
+    /// </exception>
+    public async Task<AuthorizeNetMerchantDetails> GetMerchantDetailsAsync(CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.MerchantDetails(_credentials);
+        var answer = await SendAsync<AuthorizeNetMerchantDetailsWire>(MerchantDetailsOperation, body, ct);
+        EnsureOk(MerchantDetailsOperation, answer.Messages);
+        return answer.ToDomain() ?? throw Unusable(MerchantDetailsOperation);
     }
 
     /// <summary>Reads the unsettled transactions and keeps those made under an invoice number.</summary>

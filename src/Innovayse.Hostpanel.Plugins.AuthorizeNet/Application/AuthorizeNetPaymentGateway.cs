@@ -1,5 +1,6 @@
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
 using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.Interfaces;
@@ -7,6 +8,7 @@ using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Exceptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -16,16 +18,14 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// Authorize.Net payment gateway plugin. A payment is one transaction the payer makes on Authorize.Net's Accept Hosted
 /// payment page, which the payer opens with a form POST of the form token; the plugin reads its state when the host
 /// asks for the status and refunds it on request. It has no webhook: the SDK gives a callback no way to settle a
-/// payment, so settlement is the host's polling of <see cref="GetStatusAsync"/>, which always reads Authorize.Net's
-/// own state. Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
+/// payment, so settlement is the host's polling of
+/// <see cref="GetStatusAsync(string, CancellationToken)"/>, which always reads Authorize.Net's own state.
+/// Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
 /// </summary>
-public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin
+public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "authorizenet";
-
-    /// <summary>The currency used until an administrator picks another.</summary>
-    private const string DefaultCurrency = "USD";
 
     /// <summary>The <c>mode</c> setting value that selects the sandbox.</summary>
     private const string SandboxModeName = "sandbox";
@@ -177,8 +177,10 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
     /// Authorize.Net has no idempotency key. The host's <see cref="RefundInstruction.RefundId"/> is digested into the
     /// invoice number the refund is stamped with, and every call first looks that invoice number up among the
     /// unsettled transactions and the batches of the last thirty days; a refund found there is the answer of a retry
-    /// and nothing is sent. A lookup that fails sends nothing. A payment is refunded only once it has settled, and
-    /// only when it was paid by card.
+    /// and nothing is sent. A lookup that fails sends nothing. A settled payment is refunded, and only when it was
+    /// paid by card. A payment that is captured but not settled yet cannot be refunded in part, but a full refund of
+    /// it is a void, which cancels it before the payer is charged; a payment found already voided answers a retry of
+    /// that void.
     /// </remarks>
     /// <exception cref="ArgumentException">The refund id or the gateway order id is not usable.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -223,12 +225,6 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
                 "Authorize.Net: the answer is not for the payment that was asked for, so it cannot be refunded.");
         }
 
-        if (!AuthorizeNetStatuses.IsSettled(payment.Status))
-        {
-            throw new InvalidOperationException(
-                "Authorize.Net: the payment has not settled yet, so it cannot be refunded until it does.");
-        }
-
         var paidMinor = AuthorizeNetCurrencies.ToMinor(payment.Amount, currency)
             ?? throw new InvalidOperationException(
                 "Authorize.Net: the amount of the payment cannot be read, so it cannot be refunded.");
@@ -240,11 +236,63 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
                 "Authorize.Net: the refund would be more than the payment still holds.");
         }
 
+        var fullRefund = instruction.AlreadyRefundedMinor == 0 && instruction.AmountMinor == paidMinor;
+        switch (AuthorizeNetStatuses.Parse(payment.Status))
+        {
+            case AuthorizeNetTransactionStatus.Voided when fullRefund:
+                // A void that went through earlier: the retry gets the same answer and nothing is sent.
+                return transactionId;
+            case AuthorizeNetTransactionStatus.CapturedPendingSettlement when fullRefund:
+                return await client.VoidAsync(transactionId, ct);
+            case AuthorizeNetTransactionStatus.SettledSuccessfully:
+                break;
+            default:
+                throw new InvalidOperationException(
+                    "Authorize.Net: the payment has not settled yet, so only a full refund can be made until it does.");
+        }
+
         var cardLastFour = payment.CardLastFour
             ?? throw new InvalidOperationException(
                 "Authorize.Net: the payment was not paid by card, so this plugin cannot refund it.");
         return await client.RefundAsync(
             transactionId, cardLastFour, currency, instruction.AmountMinor, refundReference, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The check behind the admin's Test Connection button: it reads the merchant account with the saved credentials,
+    /// so a wrong login or key shows as unavailable. A setting that is missing or not understood is unavailable too.
+    /// The detail names a setting or a currency and never a credential or a vendor text.
+    /// </remarks>
+    public async Task<PluginStatusReport> GetStatusAsync(CancellationToken ct)
+    {
+        AuthorizeNetMode mode;
+        AuthorizeNetCurrency currency;
+        IAuthorizeNetApi client;
+        try
+        {
+            mode = ConfiguredMode();
+            currency = ConfiguredCurrency();
+            client = CreateClient(mode);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, ex.Message);
+        }
+
+        try
+        {
+            return AuthorizeNetConnectionReports.For(mode, currency, await client.GetMerchantDetailsAsync(ct));
+        }
+        catch (AuthorizeNetApiException ex) when (ex.Refusal == AuthorizeNetRefusal.Credentials)
+        {
+            return new PluginStatusReport(
+                PluginHealth.Unavailable, $"Authorize.Net refused the credentials for the {mode} environment.");
+        }
+        catch (AuthorizeNetApiException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, $"Authorize.Net could not be asked: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -360,15 +408,15 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
         };
     }
 
-    /// <summary>Reads the <c>currency</c> setting, defaulting to US dollars.</summary>
+    /// <summary>Reads the <c>currency</c> setting. An empty one is refused like a wrong one, so a half-configured
+    /// plugin never charges in a currency nobody chose.</summary>
     /// <returns>The currency.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The setting names a currency Authorize.Net does not charge in.
+    /// The setting is empty or names a currency Authorize.Net does not charge in.
     /// </exception>
     private AuthorizeNetCurrency ConfiguredCurrency()
     {
-        var raw = GetConfig(AuthorizeNetConfigKeys.Currency);
-        var alpha = string.IsNullOrWhiteSpace(raw) ? DefaultCurrency : raw.Trim();
+        var alpha = RequiredSetting(AuthorizeNetConfigKeys.Currency);
         return AuthorizeNetCurrencies.FromAlpha(alpha)
             ?? throw new InvalidOperationException(
                 $"Authorize.Net: '{alpha}' is not a currency Authorize.Net charges in.");

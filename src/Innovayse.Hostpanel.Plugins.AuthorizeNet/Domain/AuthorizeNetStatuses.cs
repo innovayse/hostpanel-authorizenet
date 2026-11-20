@@ -72,12 +72,4 @@ internal static class AuthorizeNetStatuses
             _ => AuthorizeNetStatusKind.Pending,
         };
     }
-
-    /// <summary>Tells whether a status is the one a refund needs: the payment must have settled.</summary>
-    /// <param name="raw">The status word as Authorize.Net sent it; may be <see langword="null"/>.</param>
-    /// <returns><see langword="true"/> for <c>settledSuccessfully</c>.</returns>
-    public static bool IsSettled(string? raw)
-    {
-        return Parse(raw) == AuthorizeNetTransactionStatus.SettledSuccessfully;
-    }
 }
