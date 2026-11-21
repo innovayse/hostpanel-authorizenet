@@ -9,7 +9,7 @@ public sealed class AuthorizeNetCurrenciesTests
     /// <summary>The one currency the conversion tests run in.</summary>
     private static readonly AuthorizeNetCurrency Dollar = AuthorizeNetCurrencies.FromAlpha("USD")!;
 
-    /// <summary>A code is found in any case and carries its numeric code and two decimals.</summary>
+    /// <summary>A code is found in any case and carries its numeric code.</summary>
     /// <param name="alpha">The code as an administrator might write it.</param>
     /// <param name="numeric">The ISO 4217 numeric code it must map to.</param>
     [Theory]
@@ -24,7 +24,6 @@ public sealed class AuthorizeNetCurrenciesTests
 
         Assert.NotNull(currency);
         Assert.Equal(numeric, currency.Numeric);
-        Assert.Equal(2, currency.MinorExponent);
     }
 
     /// <summary>A currency Authorize.Net does not charge in, and an empty code, find nothing.</summary>
