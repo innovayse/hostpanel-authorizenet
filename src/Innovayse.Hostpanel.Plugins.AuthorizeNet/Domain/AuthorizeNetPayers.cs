@@ -60,7 +60,8 @@ internal static class AuthorizeNetPayers
 
     /// <summary>
     /// Takes the host's customer reference as the Authorize.Net customer id when it fits: letters and digits only, at
-    /// most twenty characters. A longer one is dropped, never cut, because a cut id could be the id of another customer.
+    /// most twenty characters. A longer one is dropped, never cut, because a cut id could be the id of another
+    /// customer.
     /// </summary>
     /// <param name="customerRef">The reference the host keeps for the client, or <see langword="null"/>.</param>
     /// <returns>The id, or <see langword="null"/> when there is none or it does not fit.</returns>

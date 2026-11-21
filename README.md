@@ -77,13 +77,12 @@ naming the setting. Pasted values are trimmed.
 ## State kept by the plugin
 
 When a status read finds a payment captured, the plugin keeps the transaction id in the host's plugin store under
-`authorizenet:transaction:<reference>`. A later
-status read and a refund without a host transaction id use it, so finding the payment of a refund does not depend on how far back the transaction lists reach (thirty days of
-settlements). The retry lookup of a refund still reads the lists. A payment the plugin never saw
-paid is found through the lists as long as they reach. The refund lookup and a status read of a payment that is not in
-the store read the lists, which is one call for
-the unsettled transactions, one for the batch list and one for every batch settled in the last thirty days; the host's
-reconciliation backs off between its asks.
+`authorizenet:transaction:<reference>`. A later status read and a refund without a host transaction id use it, so
+finding the payment of a refund does not depend on how far back the transaction lists reach (thirty days of
+settlements). The retry lookup of a refund still reads the lists. A payment the plugin never saw paid is found through
+the lists as long as they reach. The refund lookup and a status read of a payment that is not in the store read the
+lists, which is one call for the unsettled transactions, one for the batch list and one for every batch settled in the
+last thirty days; the host's reconciliation backs off between its asks.
 
 An entry is never removed. It only points at the transaction, and the transaction id of a payment does not change. The
 state is not kept: every status read asks Authorize.Net for the details of the kept transaction, so a payment that is
