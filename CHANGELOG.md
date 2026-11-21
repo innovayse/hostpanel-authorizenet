@@ -6,6 +6,26 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0]
+
+### Added
+
+- The hosted payment page is prefilled with what the host knows about the payer: the name (split at its last word),
+  the phone number and the billing country go to `billTo`, and the host's customer reference goes to `customer.id`.
+  A value that Authorize.Net would refuse is left out and never fails the payment. A customer reference longer than
+  twenty characters or with anything but letters and digits is left out, never cut.
+- The invoice lines are sent as `lineItems` when there are at most thirty and they add up to the amount exactly.
+  Otherwise they are left out whole, so the page never shows lines that do not match the amount charged.
+
+### Changed
+
+- A refund uses the transaction id the host holds (`RefundInstruction.TransactionId`) when it is a transaction id, so
+  the payment lookup no longer depends on the plugin store or on how far back the transaction lists reach. The search
+  for an earlier refund of the same reference still reads the lists. The transaction is still
+  read and must belong to the payment, so a wrong id cannot refund another order. A refund without a usable id looks
+  the transaction up as before.
+- The client tax id and the due date are not sent: the hosted payment page request has no field documented for them.
+
 ## [1.2.0]
 
 ### Changed

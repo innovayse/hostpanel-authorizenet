@@ -81,10 +81,7 @@ internal static class AuthorizeNetRequests
         var order = new JsonObject { ["invoiceNumber"] = instruction.OrderNumber };
         if (!string.IsNullOrWhiteSpace(instruction.Description))
         {
-            var description = instruction.Description.Trim();
-            order["description"] = description.Length > MaxDescriptionLength
-                ? description[..MaxDescriptionLength]
-                : description;
+            order["description"] = AuthorizeNetText.Cut(instruction.Description.Trim(), MaxDescriptionLength);
         }
 
         var transaction = new JsonObject
@@ -94,9 +91,21 @@ internal static class AuthorizeNetRequests
             ["currencyCode"] = currency.Alpha,
             ["order"] = order,
         };
-        if (UsableEmail(instruction.PayerEmail) is { } email)
+        if (AuthorizeNetLineItems.From(instruction.Lines, instruction.AmountMinor, currency) is { } lines)
         {
-            transaction["customer"] = new JsonObject { ["email"] = email };
+            transaction["lineItems"] = LineItems(lines);
+        }
+
+        var customer = Customer(instruction);
+        if (customer is not null)
+        {
+            transaction["customer"] = customer;
+        }
+
+        var billTo = BillTo(instruction);
+        if (billTo is not null)
+        {
+            transaction["billTo"] = billTo;
         }
 
         var texts = AuthorizeNetHostedPageTexts.For(instruction.Language);
@@ -145,6 +154,77 @@ internal static class AuthorizeNetRequests
     public static string MerchantDetails(AuthorizeNetCredentials credentials)
     {
         return Request(MerchantDetailsRequest, credentials);
+    }
+
+    /// <summary>Builds the <c>lineItems</c> block, one <c>lineItem</c> per invoice line.</summary>
+    /// <param name="lines">The line items.</param>
+    /// <returns>The block.</returns>
+    private static JsonObject LineItems(IReadOnlyList<AuthorizeNetLineItem> lines)
+    {
+        var items = new JsonArray();
+        foreach (var line in lines)
+        {
+            items.Add(new JsonObject
+            {
+                ["itemId"] = line.ItemId,
+                ["name"] = line.Name,
+                ["description"] = line.Description,
+                ["quantity"] = line.Quantity,
+                ["unitPrice"] = line.UnitPrice,
+            });
+        }
+
+        return new JsonObject { ["lineItem"] = items };
+    }
+
+    /// <summary>Builds the <c>customer</c> block from the customer reference and the e-mail address, or nothing when
+    /// the host knows neither in a usable form.</summary>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <returns>The block, or <see langword="null"/> when it would be empty.</returns>
+    private static JsonObject? Customer(PaymentInstruction instruction)
+    {
+        var customer = new JsonObject();
+        if (AuthorizeNetPayers.UsableCustomerId(instruction.CustomerRef) is { } id)
+        {
+            customer["id"] = id;
+        }
+
+        if (UsableEmail(instruction.PayerEmail) is { } email)
+        {
+            customer["email"] = email;
+        }
+
+        return customer.Count == 0 ? null : customer;
+    }
+
+    /// <summary>Builds the <c>billTo</c> block that prefills the payer's name, phone and country, or nothing when the
+    /// host knows none of them in a usable form.</summary>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <returns>The block, or <see langword="null"/> when it would be empty.</returns>
+    private static JsonObject? BillTo(PaymentInstruction instruction)
+    {
+        var billTo = new JsonObject();
+        if (AuthorizeNetPayers.SplitName(instruction.PayerName) is { } name)
+        {
+            if (name.FirstName is not null)
+            {
+                billTo["firstName"] = name.FirstName;
+            }
+
+            billTo["lastName"] = name.LastName;
+        }
+
+        if (AuthorizeNetPayers.UsableCountry(instruction.BillingCountry) is { } country)
+        {
+            billTo["country"] = country;
+        }
+
+        if (AuthorizeNetPayers.UsablePhone(instruction.PayerPhone) is { } phone)
+        {
+            billTo["phoneNumber"] = phone;
+        }
+
+        return billTo.Count == 0 ? null : billTo;
     }
 
     /// <summary>

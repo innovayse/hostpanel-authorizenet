@@ -93,6 +93,68 @@ public sealed class AuthorizeNetRefundTests
         Assert.Equal(1, harness.Handler.Count(AuthorizeNetRequests.CreateTransactionRequest));
     }
 
+    /// <summary>The transaction id the host holds is used as it is: the payment is not looked up again in the lists,
+    /// only the earlier refund is, and the refund goes against that transaction.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_UsesTheTransactionIdTheHostHolds()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(0));
+        harness.Handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList());
+        harness.Handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest,
+            AuthorizeNetSamples.Details("settledSuccessfully"));
+        harness.Handler.Reply(AuthorizeNetRequests.CreateTransactionRequest, AuthorizeNetSamples.RefundApproved());
+
+        var reference = await harness.Gateway.RefundAsync(
+            Instruction with { TransactionId = AuthorizeNetSamples.TransactionId }, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetSamples.RefundTransactionId, reference);
+        Assert.Equal(1, harness.Handler.Count(AuthorizeNetRequests.UnsettledListRequest));
+        using var content = harness.Handler.Requests.Single(
+            r => r.Root == AuthorizeNetRequests.CreateTransactionRequest).Content();
+        Assert.Equal(
+            AuthorizeNetSamples.TransactionId,
+            content.RootElement.GetProperty("transactionRequest").GetProperty("refTransId").GetString());
+    }
+
+    /// <summary>A transaction id of the host that belongs to another order is refused and nothing is sent.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_RefusesATransactionIdOfAnotherOrder()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.UnsettledListRequest, AuthorizeNetSamples.TransactionList(0));
+        harness.Handler.Reply(AuthorizeNetRequests.SettledBatchListRequest, AuthorizeNetSamples.BatchList());
+        harness.Handler.Reply(AuthorizeNetRequests.TransactionDetailsRequest,
+            AuthorizeNetSamples.Details("settledSuccessfully", invoiceNumber: "OTHER-1"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Gateway.RefundAsync(
+            Instruction with { TransactionId = AuthorizeNetSamples.TransactionId }, CancellationToken.None));
+
+        AssertNothingSent(harness);
+    }
+
+    /// <summary>A host transaction id that is not a transaction id is ignored and the payment is looked up as when the
+    /// host holds none.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_LooksTheTransactionUpWhenTheHostIdIsNotUsable()
+    {
+        var harness = await HarnessForAPaymentAsync(AuthorizeNetSamples.Details("settledSuccessfully"));
+        harness.Handler.Reply(AuthorizeNetRequests.CreateTransactionRequest, AuthorizeNetSamples.RefundApproved());
+
+        var reference = await harness.Gateway.RefundAsync(
+            Instruction with { TransactionId = "not-an-id" }, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetSamples.RefundTransactionId, reference);
+        using var content = harness.Handler.Requests.Single(
+            r => r.Root == AuthorizeNetRequests.CreateTransactionRequest).Content();
+        Assert.Equal(
+            AuthorizeNetSamples.TransactionId,
+            content.RootElement.GetProperty("transactionRequest").GetProperty("refTransId").GetString());
+    }
+
     /// <summary>A retry of a refund that already happened answers the reference of the earlier one and sends
     /// nothing.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
