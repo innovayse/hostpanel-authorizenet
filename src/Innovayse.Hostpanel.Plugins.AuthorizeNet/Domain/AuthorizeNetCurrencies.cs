@@ -1,4 +1,4 @@
-using System.Globalization;
+using Hostpanel.Sdk.Plugins.Payment;
 
 namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 

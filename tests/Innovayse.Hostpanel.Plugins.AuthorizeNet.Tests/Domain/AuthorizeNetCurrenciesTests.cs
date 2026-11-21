@@ -86,6 +86,8 @@ public sealed class AuthorizeNetCurrenciesTests
     [InlineData("0.00")]
     [InlineData("-10.50")]
     [InlineData("10.505")]
+    [InlineData(".50")]
+    [InlineData("50.")]
     [InlineData("1e2")]
     [InlineData("1,050.00")]
     [InlineData(" 10.50")]
