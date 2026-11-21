@@ -10,9 +10,13 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
-- `minHostVersion` is now 0.8.0, the first host release that ships `Hostpanel.Sdk` 3.11.0. The plugin uses `PluginMoney` from the SDK, which a host with an older SDK does not have, so it would fail on such a host.
+- `minHostVersion` is now 0.8.0, the first host release that ships `Hostpanel.Sdk` 3.11.0. The plugin uses
+  `PluginMoney` from the SDK, which a host with an older SDK does not have, so it would fail on such a host.
 - The plugin is built on `Hostpanel.Sdk` 3.11.0.
-- The decimal text of an amount is written and read by the SDK's `PluginMoney`, so the plugin no longer carries its own minor unit arithmetic or the number of decimals kept on each currency. The list of currencies and the rule that an amount must be above zero stay in the plugin. Amounts are written and read as before. A value with a leading or a trailing dot, such as `.50` or `50.`, is now read as unknown instead of being parsed.
+- The decimal text of an amount is written and read by the SDK's `PluginMoney`, so the plugin no longer carries its
+  own minor unit arithmetic or the number of decimals kept on each currency. The list of currencies and the rule that
+  an amount must be above zero stay in the plugin. Amounts are written and read as before. A value with a leading or a
+  trailing dot, such as `.50` or `50.`, is now read as unknown instead of being parsed.
 
 ## [1.1.0]
 
