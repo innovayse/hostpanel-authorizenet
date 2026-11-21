@@ -144,6 +144,94 @@ public sealed class AuthorizeNetRequestsTests
         Assert.False(content.RootElement.GetProperty("transactionRequest").TryGetProperty("customer", out _));
     }
 
+    /// <summary>The customer reference and the e-mail address share the customer block, the reference first.</summary>
+    [Fact]
+    public void HostedPage_WithACustomerReference_SendsTheIdBeforeTheEmail()
+    {
+        using var content = HostedPage(Instruction with { CustomerRef = "cus42", PayerEmail = "payer@example.test" });
+
+        var customer = content.RootElement.GetProperty("transactionRequest").GetProperty("customer");
+        Assert.Equal(new[] { "id", "email" }, NamesOf(customer));
+        Assert.Equal("cus42", customer.GetProperty("id").GetString());
+    }
+
+    /// <summary>A customer reference that does not fit is dropped whole and never cut.</summary>
+    [Fact]
+    public void HostedPage_WithATooLongCustomerReference_LeavesTheCustomerOut()
+    {
+        using var content = HostedPage(Instruction with { CustomerRef = new string('c', 21) });
+
+        Assert.False(content.RootElement.GetProperty("transactionRequest").TryGetProperty("customer", out _));
+    }
+
+    /// <summary>The payer's name, phone and country prefill the billing address, after the customer.</summary>
+    [Fact]
+    public void HostedPage_WithPayerDetails_SendsTheBillingAddressLast()
+    {
+        using var content = HostedPage(Instruction with
+        {
+            PayerEmail = "payer@example.test",
+            PayerName = "Ann Marie Smith",
+            PayerPhone = "+1 555 0100",
+            BillingCountry = "us",
+        });
+
+        var transaction = content.RootElement.GetProperty("transactionRequest");
+        Assert.Equal(
+            new[] { "transactionType", "amount", "currencyCode", "order", "customer", "billTo" }, NamesOf(transaction));
+        var billTo = transaction.GetProperty("billTo");
+        Assert.Equal(new[] { "firstName", "lastName", "country", "phoneNumber" }, NamesOf(billTo));
+        Assert.Equal("Ann Marie", billTo.GetProperty("firstName").GetString());
+        Assert.Equal("Smith", billTo.GetProperty("lastName").GetString());
+        Assert.Equal("+1 555 0100", billTo.GetProperty("phoneNumber").GetString());
+        Assert.Equal("US", billTo.GetProperty("country").GetString());
+    }
+
+    /// <summary>Nothing usable about the payer leaves the billing address out.</summary>
+    [Fact]
+    public void HostedPage_WithoutUsablePayerDetails_LeavesTheBillingAddressOut()
+    {
+        using var content = HostedPage(Instruction with
+        {
+            PayerName = " ",
+            PayerPhone = new string('1', 26),
+            BillingCountry = "USA",
+        });
+
+        Assert.False(content.RootElement.GetProperty("transactionRequest").TryGetProperty("billTo", out _));
+    }
+
+    /// <summary>Lines that add up to the amount are sent as line items after the order.</summary>
+    [Fact]
+    public void HostedPage_WithLinesThatAddUp_SendsTheLineItemsAfterTheOrder()
+    {
+        using var content = HostedPage(Instruction with
+        {
+            Lines = [new PaymentInvoiceLine("Hosting", 2, 400), new PaymentInvoiceLine("Domain", 1, 250)],
+        });
+
+        var transaction = content.RootElement.GetProperty("transactionRequest");
+        Assert.Equal(
+            new[] { "transactionType", "amount", "currencyCode", "order", "lineItems" }, NamesOf(transaction));
+        var items = transaction.GetProperty("lineItems").GetProperty("lineItem").EnumerateArray().ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Equal(new[] { "itemId", "name", "description", "quantity", "unitPrice" }, NamesOf(items[0]));
+        Assert.Equal("1", items[0].GetProperty("itemId").GetString());
+        Assert.Equal("Hosting", items[0].GetProperty("name").GetString());
+        Assert.Equal("2", items[0].GetProperty("quantity").GetString());
+        Assert.Equal("4.00", items[0].GetProperty("unitPrice").GetString());
+        Assert.Equal("2.50", items[1].GetProperty("unitPrice").GetString());
+    }
+
+    /// <summary>Lines that do not add up to the amount are left out whole.</summary>
+    [Fact]
+    public void HostedPage_WithLinesThatDoNotAddUp_LeavesTheLineItemsOut()
+    {
+        using var content = HostedPage(Instruction with { Lines = [new PaymentInvoiceLine("Hosting", 1, 400)] });
+
+        Assert.False(content.RootElement.GetProperty("transactionRequest").TryGetProperty("lineItems", out _));
+    }
+
     /// <summary>The labels of the return and cancel buttons follow the host's language.</summary>
     /// <param name="language">The language the host named.</param>
     /// <param name="returnText">The label the return button must carry.</param>

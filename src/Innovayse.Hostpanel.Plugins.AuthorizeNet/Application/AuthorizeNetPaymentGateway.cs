@@ -217,7 +217,7 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
             return earlier;
         }
 
-        var transactionId = await FindCapturedTransactionAsync(client, reference, ct);
+        var transactionId = await FindCapturedTransactionAsync(client, reference, instruction.TransactionId, ct);
         var payment = await client.GetTransactionAsync(transactionId, ct);
         if (!payment.IsFor(transactionId, reference))
         {
@@ -313,16 +313,25 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
     }
 
     /// <summary>
-    /// Finds the captured transaction of a payment, from the plugin store, else from the transaction lists.
+    /// Finds the captured transaction of a payment: the id the host kept from the paid status when it is a
+    /// transaction id, else the plugin store, else the transaction lists. Whichever way the id is found, the caller
+    /// reads the transaction and checks that it belongs to the payment, so a wrong id never refunds another order.
     /// </summary>
     /// <param name="client">The client to ask with.</param>
     /// <param name="reference">The payment reference.</param>
+    /// <param name="hostTransactionId">The transaction id the host holds for the payment, or
+    /// <see langword="null"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The transaction id.</returns>
     /// <exception cref="InvalidOperationException">The payment has no captured transaction, or has several.</exception>
     private async Task<string> FindCapturedTransactionAsync(
-        IAuthorizeNetApi client, string reference, CancellationToken ct)
+        IAuthorizeNetApi client, string reference, string? hostTransactionId, CancellationToken ct)
     {
+        if (hostTransactionId is not null && AuthorizeNetReferences.IsValidTransactionId(hostTransactionId))
+        {
+            return hostTransactionId;
+        }
+
         var known = await _ledger.FindAsync(reference, ct);
         if (known is not null)
         {
