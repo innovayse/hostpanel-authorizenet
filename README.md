@@ -16,7 +16,7 @@ request. It is an external plugin: a
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `authorizenet`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - API: the Authorize.Net JSON API, `https://apitest.authorize.net/xml/v1/request.api` (sandbox) and
   `https://api.authorize.net/xml/v1/request.api` (production).
