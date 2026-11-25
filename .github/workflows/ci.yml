@@ -57,7 +57,7 @@ jobs:
           cp "$PROJECT_DIR/plugin.json" dist/authorizenet/
           cp CHANGELOG.md dist/authorizenet/
           mkdir -p dist/authorizenet/assets
-          cp "$PROJECT_DIR/assets/icon.svg" dist/authorizenet/assets/
+          cp "$PROJECT_DIR/assets/icon.png" dist/authorizenet/assets/
           mkdir -p dist/authorizenet/screenshots
           cp screenshots/*.webp dist/authorizenet/screenshots/
           count=$(find dist/authorizenet -type f | wc -l)

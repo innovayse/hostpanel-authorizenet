@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hostpanel.Sdk.Plugins.Endpoints;
@@ -13,6 +14,9 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests;
 /// <summary>The shipped <c>plugin.json</c>: it must read as the SDK's manifest and agree with the code.</summary>
 public sealed class PluginManifestTests
 {
+    /// <summary>The eight bytes every PNG file starts with.</summary>
+    private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
     /// <summary>Reads the manifest the way the SDK types describe it: camelCase names, enum names in any
     /// case.</summary>
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -198,53 +202,32 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest names an icon inside the package, a hex colour for the fallback block, and the icon file ships
-    /// and is a plain SVG: an <c>svg</c> root, no script, no event handler and no reference outside the document.
+    /// The manifest names an icon inside the package and a hex colour for the fallback block, and the icon file ships
+    /// and is Authorize.Net's official app icon: a square PNG (the PNG signature and an <c>IHDR</c> chunk with equal
+    /// sides of at least 32 pixels) of at most 256 KiB, so it stays readable at small sizes and on dark backgrounds,
+    /// never a wide wordmark.
     /// </summary>
     [Fact]
-    public void Manifest_IconIsAPlainSvgInsideThePackage()
+    public void Manifest_IconIsTheOfficialSquarePngAppIconInsideThePackage()
     {
         using var manifest = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "plugin.json")));
-        var icon = manifest.RootElement.GetProperty("icon").GetString();
+        var icon = manifest.RootElement.GetProperty("icon").GetString() ?? string.Empty;
 
-        Assert.Equal("assets/icon.svg", icon);
+        Assert.Equal("assets/icon.png", icon);
         Assert.Matches("^#[0-9a-fA-F]{6}$", manifest.RootElement.GetProperty("color").GetString() ?? string.Empty);
 
-        var path = Path.Combine(AppContext.BaseDirectory, icon ?? string.Empty);
+        var path = Path.Combine(AppContext.BaseDirectory, icon);
         Assert.True(File.Exists(path), "The icon named by plugin.json must ship beside the manifest.");
 
-        // XDocument.Load refuses a DTD by default, so an entity cannot pull in anything external.
-        var root = System.Xml.Linq.XDocument.Load(path).Root ?? throw new InvalidOperationException(
-            "The icon has no root element.");
-        Assert.Equal("svg", root.Name.LocalName);
-        Assert.Equal("http://www.w3.org/2000/svg", root.Name.NamespaceName);
+        var bytes = File.ReadAllBytes(path);
+        Assert.True(bytes.AsSpan().StartsWith(PngSignature), "The icon must be a PNG.");
+        Assert.True(bytes.Length <= 256 * 1024, "The icon may be at most 256 KiB.");
 
-        var forbidden = new[] { "script", "foreignObject", "iframe", "object", "embed", "image", "a", "animate",
-            "set" };
-        foreach (var element in root.DescendantsAndSelf())
-        {
-            Assert.DoesNotContain(element.Name.LocalName, forbidden);
-
-            foreach (var attribute in element.Attributes())
-            {
-                Assert.False(attribute.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase),
-                    $"Event handler {attribute.Name.LocalName} is not allowed.");
-
-                if (attribute.Name.LocalName.Equals("href", StringComparison.OrdinalIgnoreCase))
-                {
-                    Assert.StartsWith("#", attribute.Value, StringComparison.Ordinal);
-                }
-
-                if (attribute.Name.LocalName != "xmlns"
-                    && attribute.Name.NamespaceName != "http://www.w3.org/2000/xmlns/")
-                {
-                    Assert.DoesNotContain("javascript:", attribute.Value, StringComparison.OrdinalIgnoreCase);
-                    Assert.DoesNotContain("http:", attribute.Value, StringComparison.OrdinalIgnoreCase);
-                    Assert.DoesNotContain("https:", attribute.Value, StringComparison.OrdinalIgnoreCase);
-                    Assert.DoesNotContain("data:", attribute.Value, StringComparison.OrdinalIgnoreCase);
-                }
-            }
-        }
+        // The IHDR chunk follows the signature; its width and height are big-endian integers at bytes 16 to 23.
+        var width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
+        var height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
+        Assert.Equal(width, height);
+        Assert.True(width >= 32, "The icon must be at least 32 pixels on a side.");
     }
 }
