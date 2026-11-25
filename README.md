@@ -164,13 +164,13 @@ example data is shown.
 
 ## Brand assets
 
-The plugin icon, the cover and the screenshots show the official Authorize.Net logo, unaltered. It comes from the
+The plugin icon is the official square Authorize.Net app icon, a PNG taken from the Authorize.Net website and used
+unaltered. The cover and the screenshots show the official Authorize.Net logo, unaltered. It comes from the
 Authorize.Net website, which offers no brand page or
-logo pack: https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-white.svg (dark letters, for the icon
-and the light screenshots) and
+logo pack: https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-white.svg (dark letters, for the light
+screenshots) and
 https://www.authorize.net/content/dam/anet2021/images/logos/anet-logo-footer.svg (white letters, for the dark cover and
-hero). The icon adds only a `role` and a `title`
-to the file. The line "A Visa Solution" is a part of the official logo. The Authorize.Net name and logo belong to their
+hero). The line "A Visa Solution" is a part of the official logo. The Authorize.Net name and logo belong to their
 owner and are used here only to identify the
 service this plugin connects to; they are not licensed under this repository's license.
 
