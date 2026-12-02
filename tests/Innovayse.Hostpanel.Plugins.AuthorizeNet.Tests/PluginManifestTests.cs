@@ -49,21 +49,33 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest declares no routes, no capabilities and no external origins, and the gateway implements no endpoint
-    /// interface: the SDK gives a callback no way to settle a payment, so settlement is the host's polling of the
-    /// status.
+    /// The manifest declares the endpoints capability and the one webhook callback route, no client or admin route and
+    /// no external origin, and the gateway implements the endpoint interface.
     /// </summary>
     [Fact]
-    public void Manifest_DeclaresNoRoutesNoCapabilitiesAndNoOrigins()
+    public void Manifest_DeclaresTheWebhookRouteAndNothingElse()
     {
         var manifest = Load();
 
-        Assert.Empty(manifest.Capabilities);
-        Assert.Empty(manifest.Api.Callbacks);
+        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities.ToArray());
+        var route = Assert.Single(manifest.Api.Callbacks);
+        Assert.Equal(PluginRouteMethod.Post, route.Method);
+        Assert.Equal(AuthorizeNetWebhookEndpoint.Route, route.Path);
+        Assert.Empty(manifest.Api.CallbackProblems());
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
         Assert.Empty(manifest.ExternalOrigins);
-        Assert.False(typeof(IPluginEndpoints).IsAssignableFrom(typeof(AuthorizeNetPaymentGateway)));
+        Assert.True(typeof(IPluginEndpoints).IsAssignableFrom(typeof(AuthorizeNetPaymentGateway)));
+    }
+
+    /// <summary>The webhook asks the host to read an order, which needs a host that offers the payment host
+    /// API.</summary>
+    [Fact]
+    public void Manifest_RequiresAHostThatOffersTheOrderRead()
+    {
+        var minimum = Version.Parse(Load().MinHostVersion ?? string.Empty);
+
+        Assert.True(minimum >= new Version(0, 8, 0));
     }
 
     /// <summary>The plugin compiles against the SDK major the host requires.</summary>
@@ -108,6 +120,8 @@ public sealed class PluginManifestTests
 
         Assert.Equal(PluginSettingType.Secret, settings[AuthorizeNetConfigKeys.SandboxTransactionKey].Type);
         Assert.Equal(PluginSettingType.Secret, settings[AuthorizeNetConfigKeys.ProductionTransactionKey].Type);
+        Assert.Equal(PluginSettingType.Secret, settings[AuthorizeNetConfigKeys.SandboxSignatureKey].Type);
+        Assert.Equal(PluginSettingType.Secret, settings[AuthorizeNetConfigKeys.ProductionSignatureKey].Type);
         Assert.Equal(PluginSettingType.Text, settings[AuthorizeNetConfigKeys.SandboxLoginId].Type);
         Assert.Equal(PluginSettingType.Text, settings[AuthorizeNetConfigKeys.ProductionLoginId].Type);
         Assert.All(
@@ -117,6 +131,8 @@ public sealed class PluginManifestTests
                 AuthorizeNetConfigKeys.SandboxTransactionKey,
                 AuthorizeNetConfigKeys.ProductionLoginId,
                 AuthorizeNetConfigKeys.ProductionTransactionKey,
+                AuthorizeNetConfigKeys.SandboxSignatureKey,
+                AuthorizeNetConfigKeys.ProductionSignatureKey,
             },
             key => Assert.False(settings[key].Required));
 
@@ -140,6 +156,8 @@ public sealed class PluginManifestTests
             AuthorizeNetConfigKeys.SandboxTransactionKey,
             AuthorizeNetConfigKeys.ProductionLoginId,
             AuthorizeNetConfigKeys.ProductionTransactionKey,
+            AuthorizeNetConfigKeys.SandboxSignatureKey,
+            AuthorizeNetConfigKeys.ProductionSignatureKey,
             AuthorizeNetConfigKeys.Mode,
             AuthorizeNetConfigKeys.Currency,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();

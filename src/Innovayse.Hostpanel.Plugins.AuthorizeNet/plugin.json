@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "authorizenet",
   "name": "Authorize.Net",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "author": "Innovayse",
   "description": "Payments through the Authorize.Net Accept Hosted payment form, with refunds of settled card payments.",
   "type": "Payment",
@@ -14,6 +14,12 @@
   "sdkVersion": "1.0",
   "license": "Proprietary",
   "minHostVersion": "0.10.0",
+  "capabilities": ["endpoints"],
+  "api": {
+    "callbacks": [
+      { "method": "post", "path": "/webhook" }
+    ]
+  },
   "permissions": [],
   "documentationUrl": "https://github.com/innovayse/hostpanel-authorizenet#readme",
   "supportUrl": "https://github.com/innovayse/hostpanel-authorizenet/issues",
@@ -61,6 +67,20 @@
       "description": "setting.productionTransactionKey.help"
     },
     {
+      "key": "sandbox_signature_key",
+      "label": "setting.sandboxSignatureKey",
+      "type": "secret",
+      "required": false,
+      "description": "setting.sandboxSignatureKey.help"
+    },
+    {
+      "key": "production_signature_key",
+      "label": "setting.productionSignatureKey",
+      "type": "secret",
+      "required": false,
+      "description": "setting.productionSignatureKey.help"
+    },
+    {
       "key": "currency",
       "label": "setting.currency",
       "type": "select",
@@ -93,6 +113,10 @@
       "setting.productionLoginId.help": "The API login ID of the Authorize.Net production account. Used while the mode is Production.",
       "setting.productionTransactionKey": "Production transaction key",
       "setting.productionTransactionKey.help": "The transaction key of the Authorize.Net production account. Used while the mode is Production.",
+      "setting.sandboxSignatureKey": "Sandbox signature key",
+      "setting.sandboxSignatureKey.help": "The Signature Key of the Authorize.Net sandbox account, from Account, Settings, Security Settings, API Credentials and Keys. It verifies the webhook; without it the plugin refuses every webhook and relies on polling. Used while the mode is Sandbox.",
+      "setting.productionSignatureKey": "Production signature key",
+      "setting.productionSignatureKey.help": "The Signature Key of the Authorize.Net production account, from Account, Settings, Security Settings, API Credentials and Keys. It verifies the webhook; without it the plugin refuses every webhook and relies on polling. Used while the mode is Production.",
       "setting.currency": "Currency",
       "setting.currency.help": "The one currency this plugin charges in; it must be the currency of the Authorize.Net merchant account. Invoices in any other currency are not offered Authorize.Net."
     },
@@ -107,6 +131,10 @@
       "setting.productionLoginId.help": "API login ID боевой учётной записи Authorize.Net. Используется в режиме Production.",
       "setting.productionTransactionKey": "Боевой transaction key",
       "setting.productionTransactionKey.help": "Transaction key боевой учётной записи Authorize.Net. Используется в режиме Production.",
+      "setting.sandboxSignatureKey": "Signature key песочницы",
+      "setting.sandboxSignatureKey.help": "Signature Key тестовой учётной записи Authorize.Net: Account, Settings, Security Settings, API Credentials and Keys. Проверяет подпись webhook; без него плагин отклоняет любой webhook и полагается на опрос. Используется в режиме Sandbox.",
+      "setting.productionSignatureKey": "Боевой signature key",
+      "setting.productionSignatureKey.help": "Signature Key боевой учётной записи Authorize.Net: Account, Settings, Security Settings, API Credentials and Keys. Проверяет подпись webhook; без него плагин отклоняет любой webhook и полагается на опрос. Используется в режиме Production.",
       "setting.currency": "Валюта",
       "setting.currency.help": "Единственная валюта, в которой плагин принимает платежи; это должна быть валюта торгового счёта Authorize.Net. Счета в другой валюте не получают Authorize.Net."
     },
@@ -121,6 +149,10 @@
       "setting.productionLoginId.help": "Authorize.Net իրական հաշվի API login ID-ն։ Օգտագործվում է Production ռեժիմում։",
       "setting.productionTransactionKey": "Իրական transaction key",
       "setting.productionTransactionKey.help": "Authorize.Net իրական հաշվի transaction key-ը։ Օգտագործվում է Production ռեժիմում։",
+      "setting.sandboxSignatureKey": "Sandbox signature key",
+      "setting.sandboxSignatureKey.help": "Authorize.Net փորձնական հաշվի Signature Key-ը՝ Account, Settings, Security Settings, API Credentials and Keys։ Այն ստուգում է webhook-ի ստորագրությունը. առանց դրա plugin-ը մերժում է ցանկացած webhook և հիմնվում է պարբերական ստուգման վրա։ Օգտագործվում է Sandbox ռեժիմում։",
+      "setting.productionSignatureKey": "Իրական signature key",
+      "setting.productionSignatureKey.help": "Authorize.Net իրական հաշվի Signature Key-ը՝ Account, Settings, Security Settings, API Credentials and Keys։ Այն ստուգում է webhook-ի ստորագրությունը. առանց դրա plugin-ը մերժում է ցանկացած webhook և հիմնվում է պարբերական ստուգման վրա։ Օգտագործվում է Production ռեժիմում։",
       "setting.currency": "Արժույթ",
       "setting.currency.help": "Միակ արժույթը, որով plugin-ը վճարում է ընդունում. այն պետք է լինի Authorize.Net առևտրային հաշվի արժույթը։ Այլ արժույթով հաշիվներին Authorize.Net չի առաջարկվում։"
     }

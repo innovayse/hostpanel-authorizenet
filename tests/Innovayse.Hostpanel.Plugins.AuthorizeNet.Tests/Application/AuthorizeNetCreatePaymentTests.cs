@@ -209,4 +209,63 @@ public sealed class AuthorizeNetCreatePaymentTests
 
         Assert.Equal(AuthorizeNetFailureKind.UnusableAnswer, ex.Kind);
     }
+
+    /// <summary>A retry of a creation the host did not see the answer of asks for a new form token under the same
+    /// invoice
+    /// number and returns the same gateway order id. Authorize.Net makes a transaction only when the payer submits the
+    /// payment form, so a retried creation creates nothing twice: the plugin keeps no state, reads none, and every
+    /// token is for the one order.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ARetriedCreation_AsksForANewTokenForTheSameOrderAndKeepsNoState()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage("SECONDTOKEN="));
+
+        var first = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+        var retry = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetSamples.Reference, first.GatewayOrderId);
+        Assert.Equal(first.GatewayOrderId, retry.GatewayOrderId);
+        Assert.Equal(first.RedirectUrl, retry.RedirectUrl);
+        Assert.Equal("SECONDTOKEN=", Assert.Single(retry.FormPost?.Fields ?? []).Value);
+        Assert.Equal(2, harness.Handler.Count(AuthorizeNetRequests.HostedPageRequest));
+        Assert.Equal(0, harness.Handler.Count(AuthorizeNetRequests.CreateTransactionRequest));
+        Assert.All(harness.Handler.Requests, request =>
+        {
+            using var content = request.Content();
+            Assert.Equal(
+                AuthorizeNetSamples.Reference,
+                content.RootElement.GetProperty("transactionRequest").GetProperty("order")
+                    .GetProperty("invoiceNumber").GetString());
+        });
+        Assert.Equal(0, harness.Store.Writes);
+    }
+
+    /// <summary>A vendor that cannot be reached fails the creation with a typed failure that says nothing of the
+    /// vendor's
+    /// text or the credentials, creates no session, and a retry once the vendor is back succeeds.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_AnUnreachableVendor_FailsWithoutLeakingAndTheRetrySucceeds()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Fail(
+            AuthorizeNetRequests.HostedPageRequest, new HttpRequestException(AuthorizeNetSamples.Detail));
+        harness.Handler.Reply(AuthorizeNetRequests.HostedPageRequest, AuthorizeNetSamples.HostedPage());
+
+        var ex = await Assert.ThrowsAsync<AuthorizeNetApiException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+        var retry = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        Assert.Equal(AuthorizeNetFailureKind.Unreachable, ex.Kind);
+        Assert.Null(ex.HttpStatus);
+        var everything = ex + string.Join('\n', harness.Logger.Entries.Select(e => e.Message));
+        Assert.DoesNotContain(AuthorizeNetSamples.Detail, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.SandboxLoginId, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.SandboxKey, everything, StringComparison.Ordinal);
+        Assert.Equal(AuthorizeNetSamples.Reference, retry.GatewayOrderId);
+        Assert.Equal(2, harness.Handler.Count(AuthorizeNetRequests.HostedPageRequest));
+    }
 }

@@ -6,6 +6,18 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0]
+
+### Added
+
+- A webhook route, `POST /api/plugins/authorizenet/callback/webhook`. It verifies `X-ANET-Signature` (the HMAC SHA-512
+  of the raw body made with the Signature Key) in constant time, refuses a missing, repeated or wrong signature with a
+  plain `400`, and for a signed payment event reads the named transaction and only asks the host to read the order. It
+  never settles a payment. A read that cannot be made is answered with `503` so Authorize.Net delivers the event again.
+- The settings `sandbox_signature_key` and `production_signature_key`, the Signature Keys that verify the webhook of
+  each mode.
+- Tests for a retried payment creation and for an unreachable Authorize.Net on creation.
+
 ## [1.3.2]
 
 ### Fixed
