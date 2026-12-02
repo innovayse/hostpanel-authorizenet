@@ -68,6 +68,8 @@ Configured on the Integrations page after installing the plugin.
 | `sandbox_transaction_key` | secret | for sandbox mode | The transaction key of the sandbox account. Stored encrypted by the host and never logged. |
 | `production_login_id` | text | for production mode | The API login ID of the production account. |
 | `production_transaction_key` | secret | for production mode | The transaction key of the production account. Stored encrypted by the host and never logged. |
+| `sandbox_signature_key` | secret | no | The Signature Key of the sandbox account, which verifies the webhook. Without it every webhook is refused. Stored encrypted by the host and never logged. |
+| `production_signature_key` | secret | no | The Signature Key of the production account, which verifies the webhook. Without it every webhook is refused. Stored encrypted by the host and never logged. |
 | `currency` | select (10 currencies) | yes | The one currency the plugin charges in: AUD, CAD, DKK, EUR, GBP, NOK, NZD, PLN, SEK or USD. It must be the currency of the merchant account. An empty value is refused like a wrong one; there is no default currency. The host offers Authorize.Net only for invoices in this currency. |
 
 Each mode reads the credentials of its own environment and of no other: a sandbox call can never carry production
@@ -90,10 +92,6 @@ voided or reversed later reads as declined or pending and credits nothing, and a
 
 ## Decisions and what is not built
 
-- **Webhooks are not built.** Authorize.Net's notification carries only the transaction id, not the invoice number, and
-  its documentation does not say how the signature key is turned into the HMAC key or how the `X-ANET-Signature` value
-  is written. A webhook that cannot be verified must not be accepted, and the SDK still gives a callback no way to
-  settle a payment, so it would only save the status read some calls. Settlement stays the host's polling.
 - **Saved cards are not built.** They need `IStoredCredentialPlugin`, and the page where the payer enters a card
   (`getHostedProfilePageRequest`) opens with a form POST of a token, which `SaveMethodSession` cannot describe yet
   (innovayse/hostpanel-sdk#95). Subsequent authorization flags, saving a card during a payment and charging a stored
@@ -105,12 +103,41 @@ voided or reversed later reads as declined or pending and credits nothing, and a
 - **CAPTCHA, billing address options, Accept.js and eCheck** are not used. The hosted page asks for the card code only;
   a bank account payment is switched off because this plugin refunds cards only.
 
-## No webhook
+## Webhook
 
-The plugin has no webhook route and declares no capability and no external origin (see "Decisions and what is not
-built"). Settlement is the host's polling of
-`GetStatusAsync`, which always reads
-Authorize.Net's own state.
+The webhook is a hint and never settles a payment. Settlement stays the host's polling of `GetStatusAsync`, which always
+reads Authorize.Net's own state; the webhook only asks the host to make that read sooner.
+
+To use it, create a Signature Key under Account, Settings, Security Settings, General Security Settings, API Credentials
+and Keys, save it in the `sandbox_signature_key` or `production_signature_key` setting of the mode in use, and add a
+webhook endpoint under Account, Settings, Webhooks that points at the plugin callback,
+`https://<your panel>/api/plugins/authorizenet/callback/webhook`, subscribed to the payment events
+(`net.authorize.payment.*`). The plugin declares the `endpoints` capability and that one callback route, and no
+external origin.
+
+What a delivery goes through, in this order:
+
+1. A body larger than 256 KiB is refused before it is hashed.
+2. Authorize.Net signs every delivery with `X-ANET-Signature: sha512=` followed by the HMAC SHA-512 of the raw body made
+   with the Signature Key, used as text
+   (https://developer.authorize.net/api/reference/features/webhooks.html). The plugin recomputes it from the raw bytes
+   and compares in constant time. The hexadecimal digits are compared without regard to case. A missing header, a
+   header sent twice, a wrong prefix, a wrong length or a wrong digest is refused with `400` and the plain text
+   `Invalid webhook`, which says nothing about why. A plugin with no Signature Key for its mode refuses every delivery
+   the same way.
+3. A signed payment notification names the transaction by its id and carries no invoice number. The plugin reads that
+   transaction (`getTransactionDetailsRequest`), checks the answer is for the id it asked about and that its invoice
+   number is a payment reference this plugin could have issued, and asks the host to read that order. Nothing else is
+   trusted from the body, and nothing is written to the plugin store.
+4. Every other signed event, a payment event without a usable transaction id, a transaction of another origin and a host
+   that does not offer the order read request are acknowledged with `200` and ignored, so Authorize.Net does not
+   deliver them again.
+5. If Authorize.Net cannot be reached or refuses the read, or the credentials are not saved, the delivery is answered
+   with `503` and `Try again later`, so Authorize.Net delivers it again (three times at three minute intervals, then at
+   longer ones). The log line holds the failure kind and code only.
+
+A delivery repeated any number of times does the same thing each time: it asks the host to read the same order again.
+That is safe because the read changes nothing and a paid state is decided only by Authorize.Net's own transaction.
 
 ## Assumptions to verify in the sandbox
 

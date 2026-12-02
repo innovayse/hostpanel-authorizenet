@@ -19,6 +19,12 @@ internal sealed class GatewayHarness
     /// <summary>The production transaction key every harness is configured with; tests assert it never leaks.</summary>
     public const string ProductionKey = "production-key-synthetic-456";
 
+    /// <summary>The sandbox Signature Key every harness is configured with; it signs the sample webhooks.</summary>
+    public const string SandboxSignatureKey = "sandbox-signature-synthetic-789";
+
+    /// <summary>The production Signature Key every harness is configured with.</summary>
+    public const string ProductionSignatureKey = "production-signature-synthetic-012";
+
     /// <summary>Initializes the harness.</summary>
     /// <param name="overrides">Settings to replace; a <see langword="null"/> value removes the setting.</param>
     public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null)
@@ -29,6 +35,8 @@ internal sealed class GatewayHarness
             [Key(AuthorizeNetConfigKeys.SandboxTransactionKey)] = SandboxKey,
             [Key(AuthorizeNetConfigKeys.ProductionLoginId)] = ProductionLoginId,
             [Key(AuthorizeNetConfigKeys.ProductionTransactionKey)] = ProductionKey,
+            [Key(AuthorizeNetConfigKeys.SandboxSignatureKey)] = SandboxSignatureKey,
+            [Key(AuthorizeNetConfigKeys.ProductionSignatureKey)] = ProductionSignatureKey,
             [Key(AuthorizeNetConfigKeys.Mode)] = "sandbox",
             [Key(AuthorizeNetConfigKeys.Currency)] = "USD",
         };

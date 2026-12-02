@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.AuthorizeNet</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.AuthorizeNet</RootNamespace>
-    <Version>1.3.2</Version>
+    <Version>1.4.0</Version>
     <Description>Authorize.Net payment gateway plugin for Hostpanel: Accept Hosted payment form and refunds.</Description>
   </PropertyGroup>
 

@@ -1,4 +1,5 @@
 using Hostpanel.Sdk.Base;
+using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
@@ -17,12 +18,13 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// <summary>
 /// Authorize.Net payment gateway plugin. A payment is one transaction the payer makes on Authorize.Net's Accept Hosted
 /// payment page, which the payer opens with a form POST of the form token; the plugin reads its state when the host
-/// asks for the status and refunds it on request. It has no webhook: the SDK gives a callback no way to settle a
-/// payment, so settlement is the host's polling of
-/// <see cref="GetStatusAsync(string, CancellationToken)"/>, which always reads Authorize.Net's own state.
+/// asks for the status and refunds it on request. Payments settle only through
+/// <see cref="GetStatusAsync(string, CancellationToken)"/>, which the host polls and which always reads Authorize.Net's
+/// own state. The webhook (<see cref="IPluginEndpoints"/>) is only a hint that asks the host to make that read sooner
+/// and never settles anything.
 /// Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
 /// </summary>
-public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus
+public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus, IPluginEndpoints
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "authorizenet";
@@ -260,6 +262,36 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
 
     /// <inheritdoc/>
     /// <remarks>
+    /// Answers the Authorize.Net webhook (<see cref="AuthorizeNetWebhookEndpoint"/>). The Signature Key of the current
+    /// mode is read per call, since the administrator may change it while the plugin is loaded. A delivery that
+    /// names a transaction the plugin cannot read right now is answered with 503, so Authorize.Net delivers it again.
+    /// </remarks>
+    public async Task<PluginReply> HandleAsync(PluginCall call, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+
+        var endpoint = new AuthorizeNetWebhookEndpoint(ConfiguredSignatureKey(), CreateClient, _logger);
+        try
+        {
+            return await endpoint.HandleAsync(call, ct);
+        }
+        catch (AuthorizeNetApiException ex)
+        {
+            _logger.LogWarning(
+                "An Authorize.Net webhook could not be acted on: the transaction could not be read ({Kind}, {Code})",
+                ex.Kind,
+                ex.Code);
+            return AuthorizeNetWebhookEndpoint.Unavailable();
+        }
+        catch (InvalidOperationException)
+        {
+            _logger.LogWarning("An Authorize.Net webhook could not be acted on: the credentials are not usable");
+            return AuthorizeNetWebhookEndpoint.Unavailable();
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// The check behind the admin's Test Connection button: it reads the merchant account with the saved credentials,
     /// so a wrong login or key shows as unavailable. A setting that is missing or not understood is unavailable too.
     /// The detail names a setting or a currency and never a credential or a vendor text.
@@ -381,6 +413,28 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
             : (AuthorizeNetConfigKeys.ProductionLoginId, AuthorizeNetConfigKeys.ProductionTransactionKey);
         var credentials = new AuthorizeNetCredentials(RequiredSetting(loginSetting), RequiredSetting(keySetting));
         return new AuthorizeNetApiClient(_http, mode, credentials, _time, _logger);
+    }
+
+    /// <summary>Reads the Signature Key of the current mode, which verifies the webhook.</summary>
+    /// <returns>The trimmed key, or <see langword="null"/> when the mode is not understood or no key is
+    /// saved.</returns>
+    private string? ConfiguredSignatureKey()
+    {
+        AuthorizeNetMode mode;
+        try
+        {
+            mode = ConfiguredMode();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        var setting = mode == AuthorizeNetMode.Sandbox
+            ? AuthorizeNetConfigKeys.SandboxSignatureKey
+            : AuthorizeNetConfigKeys.ProductionSignatureKey;
+        var value = GetConfig(setting)?.Trim();
+        return string.IsNullOrEmpty(value) ? null : value;
     }
 
     /// <summary>Reads a setting that must be filled in, without the spaces a pasted value often carries.</summary>
