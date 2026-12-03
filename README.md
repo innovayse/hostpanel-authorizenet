@@ -16,7 +16,7 @@ request. It is an external plugin: a
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `authorizenet`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - API: the Authorize.Net JSON API, `https://apitest.authorize.net/xml/v1/request.api` (sandbox) and
   `https://api.authorize.net/xml/v1/request.api` (production).
@@ -87,15 +87,39 @@ lists, which is one call for the unsettled transactions, one for the batch list 
 last thirty days; the host's reconciliation backs off between its asks.
 
 An entry is never removed. It only points at the transaction, and the transaction id of a payment does not change. The
-state is not kept: every status read asks Authorize.Net for the details of the kept transaction, so a payment that is
-voided or reversed later reads as declined or pending and credits nothing, and a refund reads the details too.
+state is not kept: every status read asks Authorize.Net for the details of the kept transaction, and a refund reads the
+details too.
+
+An entry also says that the host was told the payment was paid. A payment with an entry that Authorize.Net later voids
+(`voided`), returns (`returnedItem`) or fails to settle (`settlementError`) is answered `Reversed`
+(`GatewayPaymentState.Reversed`, SDK 3.19.0), and the host reverses the recorded payment and reopens the invoice after
+its own read. A payment without an entry that reads the same is declined or pending, as it never took the money. The one
+void the host asks for itself, the full refund of an unsettled payment, is marked in the store (`authorizenet:voided:`
+followed by the reference) before it is sent, so the host's own refund is never read back as a reversal. Authorize.Net
+has no charge-back status in a transaction; a charge-back is not seen by this plugin.
 
 ## Decisions and what is not built
 
-- **Saved cards are not built.** They need `IStoredCredentialPlugin`, and the page where the payer enters a card
-  (`getHostedProfilePageRequest`) opens with a form POST of a token, which `SaveMethodSession` cannot describe yet
-  (innovayse/hostpanel-sdk#95). Subsequent authorization flags, saving a card during a payment and charging a stored
-  card follow from it.
+- **Saved cards** are kept in a customer profile of the Customer Information Manager. The customer reference is the
+  customer profile id (`createCustomerProfileRequest`, a client that has one gets it back) and the method reference is
+  the payment profile id. The payer saves a card while paying: with `PaymentInstruction.SavePaymentMethod` and a
+  customer reference, the hosted page request carries `transactionRequest.profile.customerProfileId` and
+  `hostedPaymentCustomerOptions.addPaymentProfile`, and the paid status reports the card in `SavedMethod`. Cards are
+  listed live (`getCustomerProfileRequest`, the card and its expiry are masked by Authorize.Net, so a method has no
+  expiry), made the default (`updateCustomerPaymentProfileRequest` with the card masked) and removed
+  (`deleteCustomerPaymentProfileRequest`). A card is charged with `createTransactionRequest` and the profile, with
+  `processingOptions.isSubsequentAuth` set because the merchant starts the charge. `subsequentAuthInformation` is not
+  sent: its reasons describe industry practice charges (resubmission, delayed charge, reauthorization, no show), and
+  for a profile Authorize.Net keeps the network transaction id and the original amount of the first transaction
+  itself and sends them to the card network. The charge is stamped with an invoice number made from the host's
+  idempotency key, and a retry finds it there before it sends anything.
+- **A card cannot be added on its own yet.** The page where the payer enters a card without paying
+  (`getHostedProfilePageRequest`) opens with a form POST of a token, which `SaveMethodSession` cannot describe
+  (`SaveMethodMode` is `EmbeddedToken` or `Redirect`; innovayse/hostpanel-sdk#95), so `BeginSaveMethodAsync` refuses
+  with `NotSupportedException`.
+- **The webhook does not feed the ledger.** An entry means the host was told the payment was paid, which is what makes a
+  later void a reversal; an entry written from a delivery would make a payment voided before the host saw it paid look
+  reversed. The webhook only asks the host to read the order, which is what reports a reversal sooner.
 - **Recurring billing through Authorize.Net (`ARBCreateSubscriptionRequest`) is not planned.** The host creates its own
   renewal invoices and decides what to charge, so a second schedule at Authorize.Net would only disagree with it.
 - **Held transactions** (`FDSPendingReview`, `FDSAuthorizedPendingReview`) stay `Pending`: the SDK has no held state
@@ -182,6 +206,16 @@ so each one stays listed until someone runs it; an assumption that fails is fixe
 - `hostedPaymentPaymentOptions` takes `cardCodeRequired`, `showCreditCard` and `showBankAccount` as booleans, and the
   button labels in `hostedPaymentReturnOptions` may hold non-Latin text.
 - `customer.email` is accepted in the `transactionRequest` of the hosted page request, after `order`.
+- A duplicate `createCustomerProfileRequest` (message `E00039`) answers the id of the existing profile as
+  `customerProfileId`.
+- `getTransactionDetailsRequest` carries `profile.customerProfileId` and `profile.customerPaymentProfileId` for a
+  payment that saved its card, and `getCustomerProfileRequest` carries `payment.creditCard.cardNumber` masked as
+  `XXXX` and the last four digits, `cardType` with `includeIssuerInfo`, and `defaultPaymentProfile`.
+- An `updateCustomerPaymentProfileRequest` that sends the card masked (`XXXX1111`, `XXXX`) and
+  `defaultPaymentProfile` keeps the stored card and only sets the default.
+- A declined stored card charge answers the response code `2` and one held for review `4`, with the transaction id.
+- `processingOptions.isSubsequentAuth` is written as the text `true`, as in Authorize.Net's examples, and comes after
+  `order` in the `transactionRequest`.
 
 ## Marketplace listing
 

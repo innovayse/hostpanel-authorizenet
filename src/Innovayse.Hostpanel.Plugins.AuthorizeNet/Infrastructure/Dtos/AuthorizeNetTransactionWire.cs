@@ -11,6 +11,7 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Dtos;
 /// <param name="SettleAmount">The settled amount, written as text or as a number.</param>
 /// <param name="AuthAmount">The authorized amount, written as text or as a number.</param>
 /// <param name="Payment">The payment method.</param>
+/// <param name="Profile">The customer and payment profile the transaction used, when it used any.</param>
 internal sealed record AuthorizeNetTransactionWire(
     [property: JsonPropertyName("transId"), JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? TransId,
     [property: JsonPropertyName("transactionStatus")] string? TransactionStatus,
@@ -19,7 +20,8 @@ internal sealed record AuthorizeNetTransactionWire(
         JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? SettleAmount = null,
     [property: JsonPropertyName("authAmount"),
         JsonConverter(typeof(AuthorizeNetScalarTextConverter))] string? AuthAmount = null,
-    [property: JsonPropertyName("payment")] AuthorizeNetPaymentWire? Payment = null)
+    [property: JsonPropertyName("payment")] AuthorizeNetPaymentWire? Payment = null,
+    [property: JsonPropertyName("profile")] AuthorizeNetProfileWire? Profile = null)
 {
     /// <summary>The number of digits of a card number the plugin keeps.</summary>
     private const int CardDigits = 4;
@@ -33,7 +35,9 @@ internal sealed record AuthorizeNetTransactionWire(
             Order?.InvoiceNumber,
             TransactionStatus,
             SettleAmount ?? AuthAmount,
-            LastFour(Payment?.CreditCard?.CardNumber));
+            LastFour(Payment?.CreditCard?.CardNumber),
+            Profile?.CustomerProfileId,
+            Profile?.CustomerPaymentProfileId);
     }
 
     /// <summary>Takes the last four digits of a masked card number.</summary>

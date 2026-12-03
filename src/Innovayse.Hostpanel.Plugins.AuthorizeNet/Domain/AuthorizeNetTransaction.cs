@@ -11,12 +11,18 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 /// langword="null"/> when neither is there.</param>
 /// <param name="CardLastFour">The last four digits of the card, or <see langword="null"/> when the payment was not made
 /// by card.</param>
+/// <param name="CustomerProfileId">The customer profile the payment was made with or saved to, or <see
+/// langword="null"/> when it used none.</param>
+/// <param name="PaymentProfileId">The payment profile the payment was made with or saved to, or <see
+/// langword="null"/> when it used none.</param>
 internal sealed record AuthorizeNetTransaction(
     string? TransactionId,
     string? InvoiceNumber,
     string? Status,
     string? Amount,
-    string? CardLastFour)
+    string? CardLastFour,
+    string? CustomerProfileId = null,
+    string? PaymentProfileId = null)
 {
     /// <summary>
     /// Tells whether this answer is for the transaction that was asked about and for the payment it must belong to.

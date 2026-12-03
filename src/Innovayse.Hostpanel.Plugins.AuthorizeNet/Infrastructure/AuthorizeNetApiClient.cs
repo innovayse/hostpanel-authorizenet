@@ -47,8 +47,33 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
     /// <summary>The operation name of the merchant details call, for messages.</summary>
     private const string MerchantDetailsOperation = "get merchant details";
 
+    /// <summary>The operation name of the customer profile creation call, for messages.</summary>
+    private const string EnsureCustomerOperation = "ensure customer profile";
+
+    /// <summary>The operation name of the customer profile read call, for messages.</summary>
+    private const string GetProfileOperation = "get customer profile";
+
+    /// <summary>The operation name of the default payment profile call, for messages.</summary>
+    private const string MakeDefaultOperation = "make payment profile default";
+
+    /// <summary>The operation name of the payment profile deletion call, for messages.</summary>
+    private const string DeleteProfileOperation = "delete payment profile";
+
+    /// <summary>The operation name of the stored card charge call, for messages.</summary>
+    private const string ChargeOperation = "charge stored card";
+
+    /// <summary>The message code Authorize.Net answers when the customer profile exists already; the answer names the
+    /// existing profile.</summary>
+    private const string DuplicateCustomerCode = "E00039";
+
     /// <summary>The response code of an approved transaction.</summary>
     private const string ApprovedResponseCode = "1";
+
+    /// <summary>The response code of a declined transaction.</summary>
+    private const string DeclinedResponseCode = "2";
+
+    /// <summary>The response code of a transaction held for review.</summary>
+    private const string HeldResponseCode = "4";
 
     /// <summary>
     /// How many days back the settled batches are read. Authorize.Net refuses a range of more than 31 days, and the
@@ -224,6 +249,122 @@ internal sealed class AuthorizeNetApiClient : IAuthorizeNetApi
         var answer = await SendAsync<AuthorizeNetMerchantDetailsWire>(MerchantDetailsOperation, body, ct);
         EnsureOk(MerchantDetailsOperation, answer.Messages);
         return answer.ToDomain() ?? throw Unusable(MerchantDetailsOperation);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the call, answered without a profile id, or could not be reached.
+    /// </exception>
+    public async Task<string> EnsureCustomerProfileAsync(
+        string merchantCustomerId, string? email, CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.CreateCustomerProfile(_credentials, merchantCustomerId, email);
+        var answer = await SendAsync<AuthorizeNetCustomerProfileIdWire>(EnsureCustomerOperation, body, ct);
+
+        // A client that has a profile already is refused with this code and the answer names that profile.
+        var exists = string.Equals(answer.Messages?.FirstCode, DuplicateCustomerCode, StringComparison.Ordinal);
+        if (!exists)
+        {
+            EnsureOk(EnsureCustomerOperation, answer.Messages);
+        }
+
+        return answer.CustomerProfileId is { } profileId && AuthorizeNetReferences.IsValidProfileId(profileId)
+            ? profileId
+            : throw Unusable(EnsureCustomerOperation);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net refused the call, answered without the profile, or could not be reached.
+    /// </exception>
+    public async Task<IReadOnlyList<AuthorizeNetPaymentProfile>> GetPaymentProfilesAsync(
+        string customerProfileId, CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.CustomerProfile(_credentials, customerProfileId);
+        var answer = await SendAsync<AuthorizeNetCustomerProfileWire>(GetProfileOperation, body, ct);
+        EnsureOk(GetProfileOperation, answer.Messages);
+
+        var profile = answer.Profile ?? throw Unusable(GetProfileOperation);
+        return (profile.PaymentProfiles ?? [])
+            .Select(wire => wire.ToDomain())
+            .OfType<AuthorizeNetPaymentProfile>()
+            .Where(p => p.CardLastFour is not null)
+            .ToList();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused the call or could not be reached.</exception>
+    public async Task MakeDefaultAsync(
+        string customerProfileId, AuthorizeNetPaymentProfile profile, CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.MakeDefaultPaymentProfile(
+            _credentials,
+            customerProfileId,
+            profile.PaymentProfileId,
+            profile.CardLastFour ?? throw Unusable(MakeDefaultOperation));
+        var answer = await SendAsync<AuthorizeNetMessagesOnlyWire>(MakeDefaultOperation, body, ct);
+        EnsureOk(MakeDefaultOperation, answer.Messages);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="AuthorizeNetApiException">Authorize.Net refused the call or could not be reached.</exception>
+    public async Task DeletePaymentProfileAsync(
+        string customerProfileId, string paymentProfileId, CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.DeletePaymentProfile(_credentials, customerProfileId, paymentProfileId);
+        var answer = await SendAsync<AuthorizeNetMessagesOnlyWire>(DeleteProfileOperation, body, ct);
+        EnsureOk(DeleteProfileOperation, answer.Messages);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// An approved charge, a declined one and one held for review are answers. Any other refusal is raised, because
+    /// the charge may not have been decided and the caller must not treat it as final.
+    /// </remarks>
+    /// <exception cref="AuthorizeNetApiException">
+    /// Authorize.Net could not decide the charge, answered with something unreadable, or could not be reached.
+    /// </exception>
+    public async Task<AuthorizeNetCharge> ChargeProfileAsync(
+        string customerProfileId,
+        string paymentProfileId,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string chargeReference,
+        string? description,
+        CancellationToken ct)
+    {
+        var body = AuthorizeNetRequests.ChargeProfile(
+            _credentials, customerProfileId, paymentProfileId, currency, amountMinor, chargeReference, description);
+        var answer = await SendAsync<AuthorizeNetCreateTransactionWire>(ChargeOperation, body, ct);
+        var outcome = answer.TransactionResponse;
+        if (outcome is null)
+        {
+            EnsureOk(ChargeOperation, answer.Messages);
+            throw Unusable(ChargeOperation);
+        }
+
+        var transactionId = AuthorizeNetReferences.IsValidTransactionId(outcome.TransId) ? outcome.TransId : null;
+        switch (outcome.ResponseCode)
+        {
+            case ApprovedResponseCode:
+                // An approved charge without a usable id is raised: the retry finds it by its invoice number.
+                return transactionId is null
+                    ? throw Unusable(ChargeOperation)
+                    : new AuthorizeNetCharge(AuthorizeNetChargeKind.Approved, transactionId);
+            case DeclinedResponseCode:
+                return new AuthorizeNetCharge(AuthorizeNetChargeKind.Declined, transactionId);
+            case HeldResponseCode:
+                return new AuthorizeNetCharge(AuthorizeNetChargeKind.Held, transactionId);
+            default:
+                var error = outcome.Errors?.FirstOrDefault()?.ErrorCode;
+                if (AuthorizeNetResponseCodes.TryClassify(error, out var refusal)
+                    && refusal == AuthorizeNetRefusal.Rejected)
+                {
+                    return new AuthorizeNetCharge(AuthorizeNetChargeKind.Declined, transactionId);
+                }
+
+                throw Refused(ChargeOperation, error);
+        }
     }
 
     /// <summary>Reads the unsettled transactions and keeps those made under an invoice number.</summary>

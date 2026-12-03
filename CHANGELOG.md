@@ -6,6 +6,25 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0]
+
+### Added
+
+- Saved cards through `IStoredCredentialPlugin` (capability `storedCredentials`), kept in a customer profile of the
+  Customer Information Manager: `EnsureCustomerAsync`, `ListMethodsAsync`, `SetDefaultMethodAsync`,
+  `RemoveMethodAsync`, `ChargeAsync` and `FindChargeAsync`. A stored charge is flagged `isSubsequentAuth` and is made
+  safe to retry through its invoice number. A card cannot be added on its own yet (`BeginSaveMethodAsync` refuses),
+  because the SDK cannot describe a form POST save session.
+- Saving a card while paying: a payment with `SavePaymentMethod` and the customer profile id as customer reference
+  offers the payer to save the card, and the paid status reports it as `SavedMethod`.
+- A payment that was reported paid and is later voided, returned or fails to settle is answered `Reversed`. The host's
+  own void of an unsettled payment as a refund is not a reversal.
+
+### Changed
+
+- Built on `Hostpanel.Sdk` 3.19.0; `minHostVersion` is 0.12.0 and the manifest names `sdkPackageVersion` 3.19.0.
+- The ledger documentation says when an entry is used and why nothing invalidates it.
+
 ## [1.4.0]
 
 ### Added

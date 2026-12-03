@@ -344,4 +344,40 @@ public sealed class AuthorizeNetRequestsTests
 
         Assert.Equal(new[] { "merchantAuthentication" }, NamesOf(content.RootElement));
     }
+
+    /// <summary>A payment that is to save the card names the customer profile and offers the payer to save it, and
+    /// the reference is then no merchant customer id.</summary>
+    /// <returns>Nothing.</returns>
+    [Fact]
+    public void HostedPage_SavingACard_NamesTheCustomerProfile()
+    {
+        var instruction = Instruction with { SavePaymentMethod = true, CustomerRef = "900100" };
+
+        using var content = HostedPage(instruction);
+
+        var transaction = content.RootElement.GetProperty("transactionRequest");
+        Assert.Equal("900100", transaction.GetProperty("profile").GetProperty("customerProfileId").GetString());
+        Assert.False(transaction.TryGetProperty("customer", out _));
+        var names = transaction.EnumerateObject().Select(p => p.Name).ToList();
+        Assert.True(names.IndexOf("profile") < names.IndexOf("order"));
+        var options = SettingsOf(content)["hostedPaymentCustomerOptions"];
+        Assert.True(options.GetProperty("addPaymentProfile").GetBoolean());
+    }
+
+    /// <summary>A payment that does not save a card, or whose reference is no profile id, sends no profile.</summary>
+    /// <param name="save">Whether the payment asks to save the card.</param>
+    /// <param name="customerRef">The customer reference.</param>
+    [Theory]
+    [InlineData(false, "900100")]
+    [InlineData(true, "client-42")]
+    [InlineData(true, null)]
+    public void HostedPage_NotSavingACard_SendsNoProfile(bool save, string? customerRef)
+    {
+        var instruction = Instruction with { SavePaymentMethod = save, CustomerRef = customerRef };
+
+        using var content = HostedPage(instruction);
+
+        Assert.False(content.RootElement.GetProperty("transactionRequest").TryGetProperty("profile", out _));
+        Assert.False(SettingsOf(content).ContainsKey("hostedPaymentCustomerOptions"));
+    }
 }

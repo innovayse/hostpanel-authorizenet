@@ -83,4 +83,45 @@ public sealed class AuthorizeNetReferencesTests
     {
         Assert.Throws<ArgumentException>(() => AuthorizeNetReferences.ForRefund(refundId));
     }
+
+    /// <summary>A charge reference is at most twenty characters, starts with its own prefix, and is the same for the
+    /// same key.</summary>
+    [Fact]
+    public void ForCharge_IsStableDistinctAndShortEnough()
+    {
+        var reference = AuthorizeNetReferences.ForCharge("attempt-1");
+
+        Assert.Equal(reference, AuthorizeNetReferences.ForCharge("attempt-1"));
+        Assert.NotEqual(reference, AuthorizeNetReferences.ForCharge("attempt-2"));
+        Assert.NotEqual(AuthorizeNetReferences.ForRefund("attempt-1"), reference);
+        Assert.Equal(AuthorizeNetReferences.MaxReferenceLength, reference.Length);
+        Assert.StartsWith("C", reference, StringComparison.Ordinal);
+    }
+
+    /// <summary>A client reference that fits the customer id is used as it is, and a longer one is digested, never
+    /// cut.</summary>
+    [Fact]
+    public void ForCustomer_KeepsAFittingReferenceAndDigestsALongOne()
+    {
+        var shared = new string('a', 30);
+
+        Assert.Equal("client42", AuthorizeNetReferences.ForCustomer("client42"));
+        Assert.NotEqual(
+            AuthorizeNetReferences.ForCustomer(shared + "1"), AuthorizeNetReferences.ForCustomer(shared + "2"));
+        Assert.Equal(AuthorizeNetReferences.MaxReferenceLength, AuthorizeNetReferences.ForCustomer(shared).Length);
+    }
+
+    /// <summary>Only digits that are not all zero are a profile id.</summary>
+    /// <param name="id">The text.</param>
+    /// <param name="expected">Whether it is a profile id.</param>
+    [Theory]
+    [InlineData("900100", true)]
+    [InlineData("0", false)]
+    [InlineData("12a", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsValidProfileId_AcceptsOnlyAssignedLookingIds(string? id, bool expected)
+    {
+        Assert.Equal(expected, AuthorizeNetReferences.IsValidProfileId(id));
+    }
 }

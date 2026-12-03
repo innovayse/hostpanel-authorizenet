@@ -4,6 +4,7 @@ using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
 using Hostpanel.Sdk.Plugins.Store;
+using Hostpanel.Sdk.Plugins.StoredCredentials;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain.Enums;
@@ -21,10 +22,13 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// asks for the status and refunds it on request. Payments settle only through
 /// <see cref="GetStatusAsync(string, CancellationToken)"/>, which the host polls and which always reads Authorize.Net's
 /// own state. The webhook (<see cref="IPluginEndpoints"/>) is only a hint that asks the host to make that read sooner
-/// and never settles anything.
+/// and never settles anything. Cards the payer chose to save on the payment page, or that were saved before, are kept
+/// in the customer profile at Authorize.Net (<see cref="IStoredCredentialPlugin"/>) and charged without the payer
+/// present.
 /// Configured from the admin Integrations page through the <c>integration:authorizenet:*</c> settings.
 /// </summary>
-public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus, IPluginEndpoints
+public sealed class AuthorizeNetPaymentGateway
+    : PaymentGatewayBase, IPaymentPlugin, IStoredCredentialPlugin, IPluginStatus, IPluginEndpoints
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "authorizenet";
@@ -156,12 +160,72 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
 
         var transaction = await client.GetTransactionAsync(transactionId, ct);
         var status = AuthorizeNetStatusMapper.Map(transaction, transactionId, reference, currency, _logger);
-        if (status.State == GatewayPaymentState.Paid && known is null)
+        if (status.State == GatewayPaymentState.Paid)
         {
-            await _ledger.RememberAsync(reference, transactionId, ct);
+            if (known is null)
+            {
+                await _ledger.RememberAsync(reference, transactionId, ct);
+            }
+
+            return status with { SavedMethod = await FindSavedMethodAsync(client, transaction, ct) };
         }
 
-        return status;
+        return known is not null && await IsReversedAsync(transaction, transactionId, reference, ct)
+            ? new GatewayPaymentStatus(GatewayPaymentState.Reversed, null, transaction.Status)
+            : status;
+    }
+
+    /// <summary>
+    /// Tells whether a payment the plugin reported paid was taken back since: Authorize.Net voided it, the bank
+    /// returned it or its settlement failed. A void the host itself asked for as a refund is not a reversal.
+    /// </summary>
+    /// <param name="transaction">The transaction as Authorize.Net reports it now.</param>
+    /// <param name="transactionId">The transaction id that was asked about.</param>
+    /// <param name="reference">The payment reference the transaction must belong to.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> when the answer is for the payment and says it was taken back.</returns>
+    private async Task<bool> IsReversedAsync(
+        AuthorizeNetTransaction transaction, string transactionId, string reference, CancellationToken ct)
+    {
+        return transaction.IsFor(transactionId, reference)
+            && AuthorizeNetStatuses.IsReversal(transaction.Status)
+            && !await _ledger.WasVoidedByRefundAsync(reference, ct);
+    }
+
+    /// <summary>
+    /// Reads the card a paid payment saved to the customer profile, so the host can charge it later. A payment that
+    /// saved nothing, or a profile that cannot be read now, gives none: the payment is paid either way and the card
+    /// is listed again by <see cref="ListMethodsAsync"/>.
+    /// </summary>
+    /// <param name="client">The client to ask with.</param>
+    /// <param name="transaction">The paid transaction.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The saved card, or <see langword="null"/>.</returns>
+    private async Task<SavedMethod?> FindSavedMethodAsync(
+        IAuthorizeNetApi client, AuthorizeNetTransaction transaction, CancellationToken ct)
+    {
+        if (transaction.CustomerProfileId is not { } customerProfileId
+            || transaction.PaymentProfileId is not { } paymentProfileId
+            || !AuthorizeNetReferences.IsValidProfileId(customerProfileId)
+            || !AuthorizeNetReferences.IsValidProfileId(paymentProfileId))
+        {
+            return null;
+        }
+
+        try
+        {
+            var card = (await client.GetPaymentProfilesAsync(customerProfileId, ct))
+                .FirstOrDefault(p => p.PaymentProfileId == paymentProfileId);
+            return card is null
+                ? null
+                : new SavedMethod(card.PaymentProfileId, card.CardType, card.CardLastFour, 0, 0, card.IsDefault);
+        }
+        catch (AuthorizeNetApiException ex)
+        {
+            _logger.LogWarning(
+                "The card saved by a payment could not be read ({Kind}, {Code})", ex.Kind, ex.Code);
+            return null;
+        }
     }
 
     /// <inheritdoc/>
@@ -245,6 +309,9 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
                 // A void that went through earlier: the retry gets the same answer and nothing is sent.
                 return transactionId;
             case AuthorizeNetTransactionStatus.CapturedPendingSettlement when fullRefund:
+                // Marked first: the void is the host's own refund, which a later status read must not report as the
+                // payment being taken back.
+                await _ledger.MarkVoidedByRefundAsync(reference, ct);
                 return await client.VoidAsync(transactionId, ct);
             case AuthorizeNetTransactionStatus.SettledSuccessfully:
                 break;
@@ -258,6 +325,75 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
                 "Authorize.Net: the payment was not paid by card, so this plugin cannot refund it.");
         return await client.RefundAsync(
             transactionId, cardLastFour, currency, instruction.AmountMinor, refundReference, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The customer reference is the id of the customer profile (<c>createCustomerProfileRequest</c>); a client that
+    /// has one already gets it back.
+    /// </remarks>
+    public async Task<CredentialCustomerResult> EnsureCustomerAsync(
+        CredentialCustomerContext context, CancellationToken ct)
+    {
+        return await StoredCards().EnsureCustomerAsync(context, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Not supported yet. The page where the payer enters a card on its own (<c>getHostedProfilePageRequest</c>) opens
+    /// with a form POST of a token, and <see cref="SaveMethodSession"/> can only describe a redirect or an embedded
+    /// token (innovayse/hostpanel-sdk#95). A card is saved while the payer pays, through
+    /// <see cref="PaymentInstruction.SavePaymentMethod"/>, which is reported in the paid status.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">Always.</exception>
+    public Task<SaveMethodSession> BeginSaveMethodAsync(SaveMethodContext context, CancellationToken ct)
+    {
+        throw new NotSupportedException(
+            "Authorize.Net: a card is saved while the payer pays an invoice; it cannot be added on its own yet.");
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>No session is ever begun, so every session id is an abandoned one and answers that nothing was
+    /// saved.</remarks>
+    public Task<SavedMethodResult> CompleteSaveMethodAsync(string sessionId, CancellationToken ct)
+    {
+        return Task.FromResult(new SavedMethodResult(false, null));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A charge the merchant starts on a card kept in the customer profile, flagged as a subsequent authorization
+    /// (<c>processingOptions.isSubsequentAuth</c>) because the payer is not present. A retry with the same key is found
+    /// by the invoice number the charge is stamped with and sends nothing.
+    /// </remarks>
+    public async Task<StoredChargeResult> ChargeAsync(StoredChargeInstruction instruction, CancellationToken ct)
+    {
+        return await StoredCards().ChargeAsync(instruction, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<StoredChargeLookup> FindChargeAsync(
+        string customerRef, string idempotencyKey, CancellationToken ct)
+    {
+        return await StoredCards().FindChargeAsync(customerRef, idempotencyKey, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<SavedMethod>> ListMethodsAsync(string customerRef, CancellationToken ct)
+    {
+        return await StoredCards().ListMethodsAsync(customerRef, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetDefaultMethodAsync(string customerRef, string methodRef, CancellationToken ct)
+    {
+        await StoredCards().SetDefaultAsync(customerRef, methodRef, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task RemoveMethodAsync(string customerRef, string methodRef, CancellationToken ct)
+    {
+        await StoredCards().RemoveAsync(customerRef, methodRef, ct);
     }
 
     /// <inheritdoc/>
@@ -386,6 +522,14 @@ public sealed class AuthorizeNetPaymentGateway : PaymentGatewayBase, IPaymentPlu
             ? gatewayOrderId
             : throw new ArgumentException(
                 "The gateway order id is not a payment reference of this plugin.", nameof(gatewayOrderId));
+    }
+
+    /// <summary>Gets the stored cards of the plugin's current mode and currency.</summary>
+    /// <returns>The stored cards.</returns>
+    /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
+    private AuthorizeNetStoredCards StoredCards()
+    {
+        return new AuthorizeNetStoredCards(CreateClient(), ConfiguredCurrency());
     }
 
     /// <summary>Gets the low-level client for the plugin's current mode.</summary>

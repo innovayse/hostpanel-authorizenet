@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "id": "authorizenet",
   "name": "Authorize.Net",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "Innovayse",
-  "description": "Payments through the Authorize.Net Accept Hosted payment form, with refunds of settled card payments.",
+  "description": "Payments through the Authorize.Net Accept Hosted payment form, with saved cards, refunds and voids.",
   "type": "Payment",
   "category": "Payment Gateways",
   "color": "#1c3141",
@@ -12,9 +12,10 @@
   "icon": "assets/icon.png",
   "entryPoint": "Innovayse.Hostpanel.Plugins.AuthorizeNet.Application.AuthorizeNetPaymentGateway",
   "sdkVersion": "1.0",
+  "sdkPackageVersion": "3.19.0",
   "license": "Proprietary",
-  "minHostVersion": "0.10.0",
-  "capabilities": ["endpoints"],
+  "minHostVersion": "0.12.0",
+  "capabilities": ["endpoints", "storedCredentials"],
   "api": {
     "callbacks": [
       { "method": "post", "path": "/webhook" }

@@ -60,4 +60,55 @@ internal interface IAuthorizeNetApi
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The merchant details.</returns>
     Task<AuthorizeNetMerchantDetails> GetMerchantDetailsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Finds or creates the customer profile of a client (<c>createCustomerProfileRequest</c>). A client whose
+    /// profile exists already gets that profile back, so the call is safe to repeat.
+    /// </summary>
+    /// <param name="merchantCustomerId">The merchant customer id that names the client; it is what makes a repeated
+    /// call find the same profile.</param>
+    /// <param name="email">The client's e-mail address, or <see langword="null"/> when none is known.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The customer profile id.</returns>
+    Task<string> EnsureCustomerProfileAsync(string merchantCustomerId, string? email, CancellationToken ct);
+
+    /// <summary>Reads the cards of a customer profile (<c>getCustomerProfileRequest</c>).</summary>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The payment profiles that hold a card; empty when there is none.</returns>
+    Task<IReadOnlyList<AuthorizeNetPaymentProfile>> GetPaymentProfilesAsync(
+        string customerProfileId, CancellationToken ct);
+
+    /// <summary>Makes a payment profile the default of its customer (<c>updateCustomerPaymentProfileRequest</c>).
+    /// </summary>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="profile">The payment profile to make the default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when Authorize.Net has made it the default.</returns>
+    Task MakeDefaultAsync(string customerProfileId, AuthorizeNetPaymentProfile profile, CancellationToken ct);
+
+    /// <summary>Deletes a payment profile (<c>deleteCustomerPaymentProfileRequest</c>).</summary>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="paymentProfileId">The payment profile to delete.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the profile is deleted.</returns>
+    Task DeletePaymentProfileAsync(string customerProfileId, string paymentProfileId, CancellationToken ct);
+
+    /// <summary>Charges a stored card (<c>createTransactionRequest</c> with a customer profile).</summary>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="paymentProfileId">The payment profile to charge.</param>
+    /// <param name="currency">The currency of the amount.</param>
+    /// <param name="amountMinor">The amount to charge, in minor units.</param>
+    /// <param name="chargeReference">The invoice number the charge is stamped with, so a retry can find it.</param>
+    /// <param name="description">What the charge is for, or <see langword="null"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How the charge ended.</returns>
+    Task<AuthorizeNetCharge> ChargeProfileAsync(
+        string customerProfileId,
+        string paymentProfileId,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string chargeReference,
+        string? description,
+        CancellationToken ct);
 }

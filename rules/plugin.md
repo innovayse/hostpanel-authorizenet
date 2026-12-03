@@ -33,7 +33,8 @@ compose itself. `Architecture/LayerDependencyTests` enforces this.
 - `id` is the plugin id: lower case, digits and single hyphens, never changed after release.
 - `author` is `Innovayse`. `type` is `Payment`. `sdkVersion` is the plugin contract level the host checks, `"1.0"`.
   It is not the version of the `Hostpanel.Sdk` package the plugin builds against; that one is pinned in
-  `Directory.Packages.props`.
+  `Directory.Packages.props` and named by `sdkPackageVersion` (3.19.0). `minHostVersion` is the first host release that
+  ships that package (SDK 3.19.0 is first shipped by host 0.12.0); it is a host version, never an SDK version.
 - `entryPoint` is the full name of the gateway class,
   `Innovayse.Hostpanel.Plugins.<Name>.Application.<Name>PaymentGateway`, and must be updated if the class moves.
 - A webhook is a route under `api.callbacks` with the `endpoints` capability, received through `IPluginEndpoints` and
