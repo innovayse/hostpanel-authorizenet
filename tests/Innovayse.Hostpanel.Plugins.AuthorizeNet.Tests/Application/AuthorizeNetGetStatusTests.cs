@@ -262,7 +262,7 @@ public sealed class AuthorizeNetGetStatusTests
 
         var status = await harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
 
-        Assert.Equal(GatewayPaymentState.Declined, status.State);
+        Assert.Equal(GatewayPaymentState.Reversed, status.State);
         Assert.Equal(0, harness.Handler.Count(AuthorizeNetRequests.UnsettledListRequest));
     }
 

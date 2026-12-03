@@ -34,7 +34,7 @@ public sealed class AuthorizeNetStoredCardTests
 
         Assert.Equal(AuthorizeNetSamples.CustomerProfileId, result.CustomerRef);
         using var content = harness.Handler.Requests.Single().Content();
-        var profile = content.RootElement.GetProperty("createCustomerProfileRequest").GetProperty("profile");
+        var profile = content.RootElement.GetProperty("profile");
         Assert.Equal("client42", profile.GetProperty("merchantCustomerId").GetString());
         Assert.Equal("payer@example.test", profile.GetProperty("email").GetString());
     }
@@ -116,9 +116,7 @@ public sealed class AuthorizeNetStoredCardTests
             AuthorizeNetSamples.CustomerProfileId, AuthorizeNetSamples.PaymentProfileId, CancellationToken.None);
 
         using var content = harness.Handler.Requests.Last().Content();
-        var profile = content.RootElement
-            .GetProperty("updateCustomerPaymentProfileRequest")
-            .GetProperty("paymentProfile");
+        var profile = content.RootElement.GetProperty("paymentProfile");
         Assert.True(profile.GetProperty("defaultPaymentProfile").GetBoolean());
         var card = profile.GetProperty("payment").GetProperty("creditCard");
         Assert.Equal("XXXX1111", card.GetProperty("cardNumber").GetString());
