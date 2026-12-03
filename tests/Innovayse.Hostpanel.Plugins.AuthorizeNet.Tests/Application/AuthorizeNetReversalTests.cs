@@ -1,4 +1,5 @@
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests.Support;
 
@@ -85,7 +86,7 @@ public sealed class AuthorizeNetReversalTests
         harness.Handler.Reply(AuthorizeNetRequests.CreateTransactionRequest, AuthorizeNetSamples.VoidApproved());
 
         await harness.Gateway.RefundAsync(
-            new Hostpanel.Sdk.Plugins.Payment.RefundInstruction(AuthorizeNetSamples.Reference, 1050, "refund-1", 0),
+            new RefundInstruction(AuthorizeNetSamples.Reference, 1050, "refund-1", 0),
             CancellationToken.None);
 
         Assert.True(harness.Store.Values.ContainsKey(VoidedKey));
