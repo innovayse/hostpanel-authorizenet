@@ -16,9 +16,9 @@ namespace Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 /// payment does not change. The state is not kept, so a status read always asks Authorize.Net for the details of the
 /// kept transaction. An entry also says that the host was told the payment was paid, so a kept payment that
 /// Authorize.Net later voids, returns or fails to settle is reported as reversed, which asks the host to take the
-/// payment back; a payment that was never reported paid is declined or pending, as before. The one void the host itself asks for, as
-/// the full refund of an unsettled payment, is marked before it is sent, so the host's own refund is never read back
-/// as a reversal. A refund reads the details too, so it never acts on the entry alone.
+/// payment back; a payment that was never reported paid is declined or pending, as before. The one void the host
+/// itself asks for, as the full refund of an unsettled payment, is marked before it is sent, so the host's own refund
+/// is never read back as a reversal. A refund reads the details too, so it never acts on the entry alone.
 /// </summary>
 internal sealed class AuthorizeNetTransactionLedger
 {
