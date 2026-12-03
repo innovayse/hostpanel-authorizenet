@@ -234,7 +234,7 @@ internal sealed class AuthorizeNetStoredCards
     /// <exception cref="ArgumentException"><paramref name="reference"/> is not a profile id.</exception>
     private static string RequireProfileId(string? reference, string parameterName)
     {
-        return AuthorizeNetReferences.IsValidProfileId(reference)
+        return reference is not null && AuthorizeNetReferences.IsValidProfileId(reference)
             ? reference
             : throw new ArgumentException("The reference is not a profile id of this plugin.", parameterName);
     }
