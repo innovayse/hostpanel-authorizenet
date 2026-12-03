@@ -113,17 +113,17 @@ public sealed class AuthorizeNetVoidTests
         Assert.DoesNotContain(AuthorizeNetSamples.Detail, ex.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>A payment voided after it was kept reads as declined, never as the paid it once was: the kept entry
-    /// only points at the transaction, and the details decide.</summary>
+    /// <summary>A payment voided after it was reported paid is reversed, never paid again: the kept entry only
+    /// points at the transaction, and the details decide.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
-    public async Task GetStatusAsync_PaymentVoidedAfterItWasKept_IsDeclined()
+    public async Task GetStatusAsync_PaymentVoidedAfterItWasKept_IsReversed()
     {
         var harness = await HarnessForAPaymentAsync("voided");
 
         var status = await harness.Gateway.GetStatusAsync(AuthorizeNetSamples.Reference, CancellationToken.None);
 
-        Assert.Equal(GatewayPaymentState.Declined, status.State);
+        Assert.Equal(GatewayPaymentState.Reversed, status.State);
         Assert.Null(status.TransactionId);
     }
 }

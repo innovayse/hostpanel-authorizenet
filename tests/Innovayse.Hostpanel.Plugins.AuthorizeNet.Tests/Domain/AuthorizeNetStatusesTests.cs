@@ -61,4 +61,19 @@ public sealed class AuthorizeNetStatusesTests
     {
         Assert.Equal(AuthorizeNetStatusKind.Pending, AuthorizeNetStatuses.Classify(word));
     }
+
+    /// <summary>Only a void, a returned item and a failed settlement say a captured payment was taken back.</summary>
+    /// <param name="word">The status word.</param>
+    /// <param name="expected">Whether it is a reversal.</param>
+    [Theory]
+    [InlineData("voided", true)]
+    [InlineData("returnedItem", true)]
+    [InlineData("settlementError", true)]
+    [InlineData("settledSuccessfully", false)]
+    [InlineData("declined", false)]
+    [InlineData(null, false)]
+    public void IsReversal_NamesOnlyTheThreeReversalWords(string? word, bool expected)
+    {
+        Assert.Equal(expected, AuthorizeNetStatuses.IsReversal(word));
+    }
 }

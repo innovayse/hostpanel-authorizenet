@@ -39,6 +39,18 @@ internal static class AuthorizeNetRequests
     /// body.</summary>
     public const string CreateTransactionRequest = "createTransactionRequest";
 
+    /// <summary>The name of the request that creates a customer profile; it is the root member of the body.</summary>
+    public const string CreateCustomerProfileRequest = "createCustomerProfileRequest";
+
+    /// <summary>The name of the request that reads a customer profile; it is the root member of the body.</summary>
+    public const string GetCustomerProfileRequest = "getCustomerProfileRequest";
+
+    /// <summary>The name of the request that changes a payment profile; it is the root member of the body.</summary>
+    public const string UpdatePaymentProfileRequest = "updateCustomerPaymentProfileRequest";
+
+    /// <summary>The name of the request that deletes a payment profile; it is the root member of the body.</summary>
+    public const string DeletePaymentProfileRequest = "deleteCustomerPaymentProfileRequest";
+
     /// <summary>The sort key of a transaction list: the moment the transaction was submitted.</summary>
     private const string SortByTime = "submitTimeUTC";
 
@@ -58,8 +70,14 @@ internal static class AuthorizeNetRequests
     /// <summary>The transaction type that cancels an unsettled transaction.</summary>
     private const string VoidType = "voidTransaction";
 
+    /// <summary>The start of the masked card number Authorize.Net takes for a stored card it must keep.</summary>
+    private const string MaskedCardNumberPrefix = "XXXX";
+
     /// <summary>The longest e-mail address Authorize.Net accepts for a customer, in characters.</summary>
     private const int MaxEmailLength = 255;
+
+    /// <summary>The processing option that marks a charge the merchant starts on a stored card.</summary>
+    private const string SubsequentAuthOption = "true";
 
     /// <summary>The page size of the transaction lists, the most Authorize.Net returns.</summary>
     public const int PageSize = 1000;
@@ -89,14 +107,23 @@ internal static class AuthorizeNetRequests
             ["transactionType"] = AuthCaptureType,
             ["amount"] = AuthorizeNetCurrencies.ToValueText(instruction.AmountMinor, currency),
             ["currencyCode"] = currency.Alpha,
-            ["order"] = order,
         };
+
+        // A card is saved only into the customer profile the host named, so the payer is offered "save this card" and
+        // the profile is never created on the payer's behalf. The schema lists the profile before the order.
+        var profileId = SavedCardProfile(instruction);
+        if (profileId is not null)
+        {
+            transaction["profile"] = new JsonObject { ["customerProfileId"] = profileId };
+        }
+
+        transaction["order"] = order;
         if (AuthorizeNetLineItems.From(instruction.Lines, instruction.AmountMinor, currency) is { } lines)
         {
             transaction["lineItems"] = LineItems(lines);
         }
 
-        var customer = Customer(instruction);
+        var customer = Customer(instruction, profileId is not null);
         if (customer is not null)
         {
             transaction["customer"] = customer;
@@ -123,16 +150,156 @@ internal static class AuthorizeNetRequests
             ["showCreditCard"] = true,
             ["showBankAccount"] = false,
         };
+        var settings = new JsonArray(
+            Setting("hostedPaymentReturnOptions", returnOptions),
+            Setting("hostedPaymentPaymentOptions", paymentOptions));
+        if (profileId is not null)
+        {
+            settings.Add(Setting("hostedPaymentCustomerOptions", new JsonObject
+            {
+                ["showEmail"] = false,
+                ["requiredEmail"] = false,
+                ["addPaymentProfile"] = true,
+            }));
+        }
+
         return Request(
             HostedPageRequest,
             credentials,
             ("transactionRequest", transaction),
-            ("hostedPaymentSettings", new JsonObject
+            ("hostedPaymentSettings", new JsonObject { ["setting"] = settings }));
+    }
+
+    /// <summary>Builds the request that creates a customer profile for a client.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="merchantCustomerId">The merchant customer id, which names the client.</param>
+    /// <param name="email">The client's e-mail address, or <see langword="null"/> when none is usable.</param>
+    /// <returns>The JSON body.</returns>
+    public static string CreateCustomerProfile(
+        AuthorizeNetCredentials credentials, string merchantCustomerId, string? email)
+    {
+        var profile = new JsonObject { ["merchantCustomerId"] = merchantCustomerId };
+        if (UsableEmail(email) is { } usable)
+        {
+            profile["email"] = usable;
+        }
+
+        return Request(CreateCustomerProfileRequest, credentials, ("profile", profile));
+    }
+
+    /// <summary>Builds the request that reads a customer profile with its payment profiles.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <returns>The JSON body.</returns>
+    public static string CustomerProfile(AuthorizeNetCredentials credentials, string customerProfileId)
+    {
+        return Request(
+            GetCustomerProfileRequest,
+            credentials,
+            ("customerProfileId", JsonValue.Create(customerProfileId)),
+            ("includeIssuerInfo", JsonValue.Create(true)));
+    }
+
+    /// <summary>
+    /// Builds the request that makes a payment profile the customer's default. The card is sent masked, which
+    /// Authorize.Net takes as "keep the stored card", so no card data passes through the plugin.
+    /// </summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="paymentProfileId">The payment profile to make the default.</param>
+    /// <param name="cardLastFour">The last four digits of the stored card.</param>
+    /// <returns>The JSON body.</returns>
+    public static string MakeDefaultPaymentProfile(
+        AuthorizeNetCredentials credentials, string customerProfileId, string paymentProfileId, string cardLastFour)
+    {
+        var profile = new JsonObject
+        {
+            ["payment"] = new JsonObject
             {
-                ["setting"] = new JsonArray(
-                    Setting("hostedPaymentReturnOptions", returnOptions),
-                    Setting("hostedPaymentPaymentOptions", paymentOptions)),
-            }));
+                ["creditCard"] = new JsonObject
+                {
+                    ["cardNumber"] = MaskedCardNumberPrefix + cardLastFour,
+                    ["expirationDate"] = MaskedExpirationDate,
+                },
+            },
+            ["defaultPaymentProfile"] = true,
+            ["customerPaymentProfileId"] = paymentProfileId,
+        };
+        return Request(
+            UpdatePaymentProfileRequest,
+            credentials,
+            ("customerProfileId", JsonValue.Create(customerProfileId)),
+            ("paymentProfile", profile));
+    }
+
+    /// <summary>Builds the request that deletes a payment profile.</summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="paymentProfileId">The payment profile to delete.</param>
+    /// <returns>The JSON body.</returns>
+    public static string DeletePaymentProfile(
+        AuthorizeNetCredentials credentials, string customerProfileId, string paymentProfileId)
+    {
+        return Request(
+            DeletePaymentProfileRequest,
+            credentials,
+            ("customerProfileId", JsonValue.Create(customerProfileId)),
+            ("customerPaymentProfileId", JsonValue.Create(paymentProfileId)));
+    }
+
+    /// <summary>
+    /// Builds the charge of a stored card: one authorize-and-capture transaction made with the customer's payment
+    /// profile, stamped with the reference a retry finds it by, and flagged as a charge the merchant starts
+    /// (<c>isSubsequentAuth</c>) because the payer is not present. Authorize.Net keeps the network transaction id of
+    /// the first transaction on a profile and sends it to the card network itself, so none is sent here.
+    /// </summary>
+    /// <param name="credentials">The credentials of the environment.</param>
+    /// <param name="customerProfileId">The customer profile id.</param>
+    /// <param name="paymentProfileId">The payment profile to charge.</param>
+    /// <param name="currency">The currency of the amount.</param>
+    /// <param name="amountMinor">The amount to charge, in minor units.</param>
+    /// <param name="chargeReference">The invoice number the charge is stamped with.</param>
+    /// <param name="description">What the charge is for, or <see langword="null"/> or blank for nothing.</param>
+    /// <returns>The JSON body.</returns>
+    public static string ChargeProfile(
+        AuthorizeNetCredentials credentials,
+        string customerProfileId,
+        string paymentProfileId,
+        AuthorizeNetCurrency currency,
+        long amountMinor,
+        string chargeReference,
+        string? description)
+    {
+        var order = new JsonObject { ["invoiceNumber"] = chargeReference };
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            order["description"] = AuthorizeNetText.Cut(description.Trim(), MaxDescriptionLength);
+        }
+
+        var transaction = new JsonObject
+        {
+            ["transactionType"] = AuthCaptureType,
+            ["amount"] = AuthorizeNetCurrencies.ToValueText(amountMinor, currency),
+            ["currencyCode"] = currency.Alpha,
+            ["profile"] = new JsonObject
+            {
+                ["customerProfileId"] = customerProfileId,
+                ["paymentProfile"] = new JsonObject { ["paymentProfileId"] = paymentProfileId },
+            },
+            ["order"] = order,
+            ["processingOptions"] = new JsonObject { ["isSubsequentAuth"] = SubsequentAuthOption },
+        };
+        return Request(CreateTransactionRequest, credentials, ("transactionRequest", transaction));
+    }
+
+    /// <summary>Takes the customer profile id the host named for a payment that is to save the card.</summary>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <returns>The id, or <see langword="null"/> when the payment does not save a card or the host named no usable
+    /// profile.</returns>
+    private static string? SavedCardProfile(PaymentInstruction instruction)
+    {
+        var id = instruction.CustomerRef?.Trim();
+        return instruction.SavePaymentMethod && AuthorizeNetReferences.IsValidProfileId(id) ? id : null;
     }
 
     /// <summary>
@@ -180,11 +347,15 @@ internal static class AuthorizeNetRequests
     /// <summary>Builds the <c>customer</c> block from the customer reference and the e-mail address, or nothing when
     /// the host knows neither in a usable form.</summary>
     /// <param name="instruction">The host's payment instruction.</param>
+    /// <param name="hasProfile">Whether the request names a customer profile, which makes the customer reference a
+    /// profile id.</param>
     /// <returns>The block, or <see langword="null"/> when it would be empty.</returns>
-    private static JsonObject? Customer(PaymentInstruction instruction)
+    private static JsonObject? Customer(PaymentInstruction instruction, bool hasProfile)
     {
         var customer = new JsonObject();
-        if (AuthorizeNetPayers.UsableCustomerId(instruction.CustomerRef) is { } id)
+
+        // With a customer profile the reference is the profile id, not the merchant's customer id.
+        if (!hasProfile && AuthorizeNetPayers.UsableCustomerId(instruction.CustomerRef) is { } id)
         {
             customer["id"] = id;
         }

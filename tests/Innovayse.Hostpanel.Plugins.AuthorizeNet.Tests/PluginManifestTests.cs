@@ -5,6 +5,7 @@ using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
+using Hostpanel.Sdk.Plugins.StoredCredentials;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Application;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Domain;
 using Innovayse.Hostpanel.Plugins.AuthorizeNet.Infrastructure.Configuration;
@@ -45,19 +46,23 @@ public sealed class PluginManifestTests
         Assert.Equal(AuthorizeNetPaymentGateway.PluginId, manifest.Id);
         Assert.Matches("^[a-z0-9-]{1,64}$", manifest.Id);
         Assert.Equal("1.0", manifest.SdkVersion);
+        Assert.Equal("3.19.0", manifest.SdkPackageVersion);
         Assert.True(manifest.ShowInIntegrations);
     }
 
     /// <summary>
-    /// The manifest declares the endpoints capability and the one webhook callback route, no client or admin route and
-    /// no external origin, and the gateway implements the endpoint interface.
+    /// The manifest declares the endpoints and stored credentials capabilities and the one webhook callback route, no
+    /// client or admin route and no external origin, and the gateway implements both interfaces.
     /// </summary>
     [Fact]
     public void Manifest_DeclaresTheWebhookRouteAndNothingElse()
     {
         var manifest = Load();
 
-        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities.ToArray());
+        Assert.Equal(
+            new[] { PluginCapabilities.Endpoints, PluginCapabilities.StoredCredentials },
+            manifest.Capabilities.ToArray());
+        Assert.True(typeof(IStoredCredentialPlugin).IsAssignableFrom(typeof(AuthorizeNetPaymentGateway)));
         var route = Assert.Single(manifest.Api.Callbacks);
         Assert.Equal(PluginRouteMethod.Post, route.Method);
         Assert.Equal(AuthorizeNetWebhookEndpoint.Route, route.Path);
@@ -75,7 +80,7 @@ public sealed class PluginManifestTests
     {
         var minimum = Version.Parse(Load().MinHostVersion ?? string.Empty);
 
-        Assert.True(minimum >= new Version(0, 8, 0));
+        Assert.True(minimum >= new Version(0, 12, 0));
     }
 
     /// <summary>The plugin compiles against the SDK major the host requires.</summary>

@@ -140,4 +140,56 @@ internal static class AuthorizeNetSamples
             + "\"errors\":[{\"errorCode\":\"" + errorCode
             + "\",\"errorText\":\"" + Detail + "\"}]}," + OkMessages + "}";
     }
+
+    /// <summary>The customer profile id of the sample client.</summary>
+    public const string CustomerProfileId = "900100";
+
+    /// <summary>The payment profile id of the sample card.</summary>
+    public const string PaymentProfileId = "800200";
+
+    /// <summary>Builds the answer to the customer profile creation request.</summary>
+    /// <param name="id">The profile id.</param>
+    /// <returns>The JSON.</returns>
+    public static string CustomerProfileCreated(string id = CustomerProfileId)
+    {
+        return "{\"customerProfileId\":\"" + id + "\",\"customerPaymentProfileIdList\":[]," + OkMessages + "}";
+    }
+
+    /// <summary>Builds the refusal Authorize.Net answers when the client has a profile already; it names that
+    /// profile.</summary>
+    /// <param name="id">The id of the existing profile.</param>
+    /// <returns>The JSON.</returns>
+    public static string CustomerProfileDuplicate(string id = CustomerProfileId)
+    {
+        return "{\"customerProfileId\":\"" + id + "\",\"messages\":{\"resultCode\":\"Error\","
+            + "\"message\":[{\"code\":\"E00039\",\"text\":\"" + Detail + "\"}]}}";
+    }
+
+    /// <summary>Builds the answer to the customer profile read request with one masked card.</summary>
+    /// <param name="defaultCard">Whether the card is the default one.</param>
+    /// <returns>The JSON.</returns>
+    public static string CustomerProfile(bool defaultCard = true)
+    {
+        return "{\"profile\":{\"paymentProfiles\":[{\"customerPaymentProfileId\":\"" + PaymentProfileId
+            + "\",\"defaultPaymentProfile\":" + (defaultCard ? "true" : "false")
+            + ",\"payment\":{\"creditCard\":{\"cardNumber\":\"XXXX1111\",\"expirationDate\":\"XXXX\","
+            + "\"cardType\":\"Visa\"}}}]}," + OkMessages + "}";
+    }
+
+    /// <summary>Builds the answer to a request that carries nothing but the success block.</summary>
+    /// <returns>The JSON.</returns>
+    public static string Done()
+    {
+        return "{" + OkMessages + "}";
+    }
+
+    /// <summary>Builds the answer to a charge of a stored card.</summary>
+    /// <param name="responseCode">The response code, for example <c>1</c> for approved.</param>
+    /// <param name="id">The transaction id.</param>
+    /// <returns>The JSON.</returns>
+    public static string Charge(string responseCode, string id = TransactionId)
+    {
+        return "{\"transactionResponse\":{\"responseCode\":\"" + responseCode + "\",\"transId\":\"" + id
+            + "\"},\"refId\":\"\"," + OkMessages + "}";
+    }
 }

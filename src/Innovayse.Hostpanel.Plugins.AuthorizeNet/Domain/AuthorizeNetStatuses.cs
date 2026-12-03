@@ -72,4 +72,18 @@ internal static class AuthorizeNetStatuses
             _ => AuthorizeNetStatusKind.Pending,
         };
     }
+
+    /// <summary>
+    /// Tells whether a status word says that a payment which was captured has been taken back since: voided, returned
+    /// or failed at settlement. It is read only for a payment the plugin has already seen paid, because only then is it
+    /// a reversal; for any other payment the same words mean it never took the money.
+    /// </summary>
+    /// <param name="raw">The status word as Authorize.Net sent it; may be <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when the word is one of the three reversal words.</returns>
+    public static bool IsReversal(string? raw)
+    {
+        return Parse(raw) is AuthorizeNetTransactionStatus.Voided
+            or AuthorizeNetTransactionStatus.ReturnedItem
+            or AuthorizeNetTransactionStatus.SettlementError;
+    }
 }
