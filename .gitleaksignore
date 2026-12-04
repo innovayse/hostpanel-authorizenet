@@ -1,0 +1,2 @@
+# gitleaks false positives, reviewed: test fixtures with synthetic or documented sample values, PEM marker strings, format samples and character alphabets. No live credential.
+77f49e563f1d7cf4bc4af135973ef9d2f97dd2c1:tests/Innovayse.Hostpanel.Plugins.AuthorizeNet.Tests/Support/AuthorizeNetSamples.cs:generic-api-key:16
